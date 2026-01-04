@@ -1,0 +1,32 @@
+[
+    {
+        "pattern": "ping",
+        "regex": false,
+        "response": "Pong!",
+        "type": "regular"
+    },
+    {
+        "pattern": "secret",
+        "regex": false,
+        "response": "This message will be deleted in 10 seconds...",
+        "type": "temporary",
+        "delay": 10000
+    },
+    {
+        "pattern": "error|fail|bug",
+        "regex": true,
+        "response": "Please check the logs for more details.",
+        "type": "regular",
+        "channels": [
+            "C12345678",
+            "alerts"
+        ]
+    },
+    {
+        "pattern": "deploy",
+        "regex": false,
+        "response": "Deployment starting... (auto-cleaning notice)",
+        "type": "temporary",
+        "delay": 5000
+    }
+]
