@@ -41,16 +41,26 @@ export default {
 			if (event.type === "message" && !event.bot_id && event.text) {
 				const text = event.text;
 				const channel = event.channel;
+				const userId = event.user;
 				const isThreadMessage = !!event.thread_ts;
 				const threadTs = event.thread_ts || event.ts; // Use existing thread or create new one
 				
 				console.log(`[Message] Channel: ${channel}`);
+				console.log(`[Message] User: ${userId}`);
 				console.log(`[Message] Is thread: ${isThreadMessage}`);
 				console.log(`[Message] Thread TS: ${threadTs}`);
 				console.log(`[Message] Text: "${text}"`);
 
 				let triggerFound = false;
 				for (const trigger of triggers) {
+					// Check if user is excluded from this trigger
+					if (trigger.excludeUsers && trigger.excludeUsers.length > 0) {
+						if (trigger.excludeUsers.includes(userId)) {
+							console.log(`[Trigger] Skipping "${trigger.pattern}" - user ${userId} is excluded`);
+							continue;
+						}
+					}
+					
 					// Check if trigger should only work on channel messages (not threads)
 					if (trigger.triggerOnThreads === false && isThreadMessage) {
 						console.log(`[Trigger] Skipping "${trigger.pattern}" - thread messages disabled for this trigger`);
@@ -78,7 +88,7 @@ export default {
 						console.log(`[Match] Responding to channel: ${channel}`);
 						console.log(`[Match] Thread TS: ${threadTs}`);
 						console.log(`[Match] Response: "${trigger.response}"`);
-						ctx.waitUntil(handleTrigger(trigger, channel, threadTs, env));
+						ctx.waitUntil(handleTrigger(trigger, channel, threadTs, event, env));
 						triggerFound = true;
 						break;
 					}
@@ -97,10 +107,36 @@ export default {
 	},
 };
 
-async function handleTrigger(trigger, channel, threadTs, env) {
-	console.log(`[API] Posting message to channel ${channel}...`);
-	console.log(`[API] Thread TS: ${threadTs}`);
+async function handleTrigger(trigger, channel, threadTs, event, env) {
+	// Determine where to send the message
+	const responseChannel = trigger.targetChannel || channel;
+	const useThread = !trigger.targetChannel; // Only use thread if responding in same channel
+	
+	console.log(`[API] Posting message to channel ${responseChannel}...`);
+	console.log(`[API] Thread TS: ${useThread ? threadTs : 'N/A (cross-channel)'}`);
 	console.log(`[API] Message text: "${trigger.response}"`);
+	
+	// Build the message text
+	let messageText = trigger.response;
+	
+	// If sending to a different channel and includeLink is true, add a link to the original message
+	if (trigger.targetChannel && trigger.includeLink) {
+		// Slack message permalink format: https://slack.com/archives/{channel}/p{ts without dot}
+		const originalTs = event.ts.replace('.', '');
+		const messageLink = `https://slack.com/archives/${channel}/p${originalTs}`;
+		messageText = `${trigger.response}\n\n<${messageLink}|View original message>`;
+		console.log(`[API] Including link to original message: ${messageLink}`);
+	}
+	
+	const postBody = {
+		channel: responseChannel,
+		text: messageText,
+	};
+	
+	// Only add thread_ts if responding in same channel
+	if (useThread) {
+		postBody.thread_ts = threadTs;
+	}
 	
 	const response = await fetch("https://slack.com/api/chat.postMessage", {
 		method: "POST",
@@ -108,11 +144,7 @@ async function handleTrigger(trigger, channel, threadTs, env) {
 			"Content-Type": "application/json",
 			Authorization: `Bearer ${env.SLACK_BOT_TOKEN}`,
 		},
-		body: JSON.stringify({
-			channel: channel,
-			thread_ts: threadTs, // Reply in thread
-			text: trigger.response,
-		}),
+		body: JSON.stringify(postBody),
 	});
 
 	const result = await response.json();
@@ -141,7 +173,7 @@ async function handleTrigger(trigger, channel, threadTs, env) {
 				Authorization: `Bearer ${env.SLACK_BOT_TOKEN}`,
 			},
 			body: JSON.stringify({
-				channel: channel,
+				channel: responseChannel,
 				ts: ts,
 			}),
 		});

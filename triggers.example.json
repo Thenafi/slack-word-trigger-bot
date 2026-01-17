@@ -2,31 +2,92 @@
     {
         "pattern": "ping",
         "regex": false,
-        "response": "Pong!",
-        "type": "regular"
+        "response": "Pong! 🏓",
+        "type": "regular",
+        "triggerOnThreads": true,
+        "description": "Example 1: Basic trigger - Simple keyword match that works everywhere"
+    },
+    {
+        "pattern": "hello|hi|hey",
+        "regex": true,
+        "response": "Hello there! 👋 I'm watching for keywords.",
+        "type": "regular",
+        "triggerOnThreads": true,
+        "description": "Example 2: Regex trigger - Matches multiple variations using regex pattern"
+    },
+    {
+        "pattern": "help",
+        "regex": false,
+        "response": "Need assistance? Check out our docs at https://example.com/docs",
+        "type": "regular",
+        "triggerOnThreads": true,
+        "channels": [
+            "C03RV3V94AY",
+            "general"
+        ],
+        "description": "Example 3: Channel-scoped trigger - Only works in specific channels"
+    },
+    {
+        "pattern": "question",
+        "regex": false,
+        "response": "I see you have a question! Let me help you in this thread.",
+        "type": "regular",
+        "triggerOnThreads": true,
+        "description": "Example 4: Thread-friendly trigger - Works in both channels and threads"
+    },
+    {
+        "pattern": "announcement",
+        "regex": false,
+        "response": "📢 Important announcement detected! Starting a thread for discussion.",
+        "type": "regular",
+        "triggerOnThreads": false,
+        "description": "Example 5: Channel-only trigger - Only responds to main channel messages, ignores threads"
     },
     {
         "pattern": "secret",
         "regex": false,
-        "response": "This message will be deleted in 10 seconds...",
+        "response": "🤫 This message will self-destruct in 5 seconds...",
         "type": "temporary",
-        "delay": 10000
+        "delay": 5000,
+        "triggerOnThreads": true,
+        "description": "Example 6: Temporary message - Self-deleting message after 5 seconds"
     },
     {
-        "pattern": "error|fail|bug",
-        "regex": true,
-        "response": "Please check the logs for more details.",
-        "type": "regular",
-        "channels": [
-            "C12345678",
-            "alerts"
-        ]
-    },
-    {
-        "pattern": "deploy",
+        "pattern": "admin",
         "regex": false,
-        "response": "Deployment starting... (auto-cleaning notice)",
+        "response": "Admin command detected. Only authorized users can see this.",
+        "type": "regular",
+        "triggerOnThreads": true,
+        "excludeUsers": [
+            "U01234ABCDE",
+            "U56789FGHIJ"
+        ],
+        "description": "Example 7: User exclusion - Excludes specific user IDs from triggering this response"
+    },
+    {
+        "pattern": "deploy|deployment|release",
+        "regex": true,
+        "response": "🚀 Deployment keyword detected! Check #deployments channel for status.",
         "type": "temporary",
-        "delay": 5000
+        "delay": 10000,
+        "triggerOnThreads": false,
+        "channels": [
+            "C03RV3V94AY",
+            "engineering"
+        ],
+        "excludeUsers": [
+            "U_BOT_USER_ID"
+        ],
+        "description": "Example 8: Complex trigger - Combines regex, channel scope, thread control, user exclusion, and temporary message"
+    },
+    {
+        "pattern": "reminder",
+        "regex": false,
+        "response": "📢 A reminder was triggered!",
+        "type": "regular",
+        "triggerOnThreads": true,
+        "targetChannel": "C0XXXXXXX",
+        "includeLink": true,
+        "description": "Example 9: Cross-channel trigger - Sends response to a different channel with link to original message"
     }
 ]
