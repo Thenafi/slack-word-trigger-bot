@@ -34,17 +34,33 @@ SLACK_SIGNING_SECRET=your-signing-secret
 ```
 
 ### 3. Configure Triggers
-Edit `triggers.json` to define your rules:
+Edit `triggers.json` to define your rules. You can use any of the following properties for each trigger object:
+
+| Property | Type | Description |
+| :--- | :--- | :--- |
+| `pattern` | `string` | The text or regex pattern to match. |
+| `regex` | `boolean` | Set to `true` to treat `pattern` as a regular expression (case-insensitive). |
+| `response` | `string` | The message text the bot will send. |
+| `type` | `string` | `"regular"` for normal responses or `"temporary"` for self-deleting messages. |
+| `delay` | `number` | **(In milliseconds)** Delay before deleting if `type` is `"temporary"`. Defaults to `5000` (5s). |
+| `triggerOnThreads` | `boolean` | If `false`, the bot ignores messages that are already replies in a thread. |
+| `channels` | `array` | Optional list of Channel IDs (e.g., `["C012345"]`) where the trigger works. |
+| `excludeUsers` | `array` | Optional list of User IDs to ignore (e.g., `["U012345"]`). |
+| `targetChannel` | `string` | Optional Channel ID to send the response to (cross-channel alerting). |
+| `includeLink` | `boolean` | If `true` (and `targetChannel` is set), appends a link to the original message. |
+
+### Example Trigger
 ```json
 {
-  "pattern": "word",
+  "pattern": "urgent",
   "regex": false,
-  "response": "Reply text",
-  "type": "regular",
-  "channels": ["C12345"] // Optional
+  "response": "🚨 This message was flagged as urgent!",
+  "type": "temporary",
+  "delay": 30000,
+  "channels": ["C12345"],
+  "triggerOnThreads": false
 }
 ```
-Set `type` to `"temporary"` and add `"delay": 5000` (ms) for self-deleting messages.
 
 ### 4. Deployment
 ```bash
