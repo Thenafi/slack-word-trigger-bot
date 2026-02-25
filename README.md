@@ -48,8 +48,9 @@ Edit `triggers.json` to define your rules. You can use any of the following prop
 | `excludeUsers` | `array` | Optional list of User IDs to ignore (e.g., `["U012345"]`). |
 | `targetChannel` | `string` | Optional Channel ID to send the response to (cross-channel alerting). |
 | `includeLink` | `boolean` | If `true` (and `targetChannel` is set), appends a link to the original message. |
+| `randomAnimalEmoji` | `boolean` | If `true`, replaces `{animal}` placeholders in `response` with a random animal emoji each time. |
 
-### Example Trigger
+### Example Triggers
 ```json
 {
   "pattern": "urgent",
@@ -61,6 +62,20 @@ Edit `triggers.json` to define your rules. You can use any of the following prop
   "triggerOnThreads": false
 }
 ```
+
+```json
+{
+  "pattern": ":warning:ALERT",
+  "regex": false,
+  "response": "{animal}{animal}{animal} Action items alert! Please read before taking action.",
+  "type": "permanent",
+  "channels": ["C12345"],
+  "targetChannel": "C67890",
+  "includeLink": true,
+  "randomAnimalEmoji": true
+}
+```
+> Use `{animal}` placeholders in `response` — each one is replaced with a different random animal emoji (e.g. 🦊🐙🦕) to grab attention.
 
 ### 4. Deployment
 ```bash

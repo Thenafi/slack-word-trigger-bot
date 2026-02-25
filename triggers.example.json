@@ -89,5 +89,18 @@
         "targetChannel": "C0XXXXXXX",
         "includeLink": true,
         "description": "Example 9: Cross-channel trigger - Sends response to a different channel with link to original message"
+    },
+    {
+        "pattern": ":warning:ALERT",
+        "regex": false,
+        "response": "{animal}{animal}{animal} Action items alert! Please read before taking action.",
+        "type": "permanent",
+        "channels": [
+            "C0XXXXXXX"
+        ],
+        "targetChannel": "C0YYYYYYY",
+        "includeLink": true,
+        "randomAnimalEmoji": true,
+        "description": "Example 10: Random animal emoji - Each {animal} placeholder is replaced with a random animal emoji (e.g. 🦊🐙🦕) for attention-grabbing cross-channel alerts"
     }
 ]

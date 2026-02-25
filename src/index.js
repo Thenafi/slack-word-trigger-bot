@@ -1,5 +1,16 @@
 import triggers from '../triggers.json';
 
+// Random animal emojis for attention-grabbing messages
+const ANIMAL_EMOJIS = [
+	'🦎', '🐸', '🦊', '🐼', '🐨', '🦁', '🐯', '🐻', '🐙', '🦑',
+	'🦈', '🐬', '🐳', '🦩', '🦜', '🦚', '🦋', '🐝', '🐞', '🦂',
+	'🐢', '🐍', '🦕', '🦖', '🐊', '🦧', '🦥', '🦦', '🦔', '🐿️'
+];
+
+function getRandomAnimalEmoji() {
+	return ANIMAL_EMOJIS[Math.floor(Math.random() * ANIMAL_EMOJIS.length)];
+}
+
 export default {
 	async fetch(request, env, ctx) {
 		console.log("=== NEW REQUEST ===");
@@ -118,6 +129,12 @@ async function handleTrigger(trigger, channel, threadTs, event, env) {
 	
 	// Build the message text
 	let messageText = trigger.response;
+	
+	// Replace {animal} placeholder with a random animal emoji if enabled
+	if (trigger.randomAnimalEmoji) {
+		messageText = messageText.replace(/\{animal\}/g, getRandomAnimalEmoji());
+		console.log(`[API] Random animal emoji applied to message`);
+	}
 	
 	// If sending to a different channel and includeLink is true, add a link to the original message
 	if (trigger.targetChannel && trigger.includeLink) {
