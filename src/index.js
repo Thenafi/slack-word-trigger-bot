@@ -132,7 +132,7 @@ async function handleTrigger(trigger, channel, threadTs, event, env) {
 	
 	// Replace {animal} placeholder with a random animal emoji if enabled
 	if (trigger.randomAnimalEmoji) {
-		messageText = messageText.replace(/\{animal\}/g, getRandomAnimalEmoji());
+		messageText = messageText.replace(/\{animal\}/g, getRandomAnimalEmoji);
 		console.log(`[API] Random animal emoji applied to message`);
 	}
 	
