@@ -119,7 +119,7 @@ export default {
 };
 
 async function handleTrigger(trigger, channel, threadTs, event, env) {
-	// Determine where to send the message
+	// Determine where to send the message to.
 	const responseChannel = trigger.targetChannel || channel;
 	const useThread = !trigger.targetChannel; // Only use thread if responding in same channel
 	
