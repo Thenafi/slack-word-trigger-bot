@@ -1,21 +1,22 @@
 # Slack Word Trigger Bot
 
-A lightweight Slack bot hosted on **Cloudflare Workers** that monitors messages and responds based on keywords or regex patterns defined in a JSON file.
+A powerful Slack bot hosted on **Cloudflare Workers** that monitors messages and responds based on keywords or regex patterns. Features a web-based Admin UI for real-time rule management without re-deploying.
 
 ## Features
 
+-   **Admin Dashboard**: Manage your triggers via a secure web interface at `/admin`.
+-   **Dynamic Updates**: Triggers are stored in **Cloudflare KV**, allowing instant updates without code changes.
 -   **Keyword & Regex Triggers**: Match messages using simple strings or complex regular expressions.
 -   **Temporary Messages**: Automatically delete bot responses after a configurable delay.
 -   **Channel Scoping**: Limit triggers to specific channels or groups.
--   **Secure**: Implements Slack request signature verification.
+-   **Secure**: Implements Slack request signature verification and Basic Auth for admin access.
 -   **Serverless**: Runs on Cloudflare Workers for high performance and low cost.
 
 ## Project Structure
 
--   `src/index.js`: Main worker logic.
--   `triggers.json`: Active trigger definitions.
--   `triggers.example.json`: Reference examples for trigger configurations.
--   `wrangler.jsonc`: Cloudflare Worker configuration.
+-   `src/index.js`: Main worker logic including the Admin UI and Slack event handling.
+-   `triggers.json`: Initial seed triggers (fallback for new databases).
+-   `wrangler.jsonc`: Cloudflare Worker and KV binding configuration.
 
 ## Setup Instructions
 
@@ -26,72 +27,66 @@ A lightweight Slack bot hosted on **Cloudflare Workers** that monitors messages 
 4.  **Install App**: Install to your workspace and copy the **Bot User OAuth Token**.
 5.  **Signing Secret**: Copy the **Signing Secret** from the Basic Information page.
 
-### 2. Local Configuration
-Create a `.dev.vars` file in the root directory:
-```env
-SLACK_BOT_TOKEN=xoxb-your-token
-SLACK_SIGNING_SECRET=your-signing-secret
+### 2. Configure Cloudflare Resources
+
+#### Create KV Namespaces
+Run the following commands to create your production and preview databases:
+```bash
+npx wrangler kv namespace create TRIGGERS_KV
+npx wrangler kv namespace create TRIGGERS_KV --preview
+```
+Copy the IDs from the output into your `wrangler.jsonc` file.
+
+#### Set Secrets
+Configure your Slack tokens and Admin credentials:
+```bash
+# Slack Secrets
+npx wrangler secret put SLACK_BOT_TOKEN
+npx wrangler secret put SLACK_SIGNING_SECRET
+
+# Admin UI Credentials
+npx wrangler secret put ADMIN_USERNAME
+npx wrangler secret put ADMIN_PASSWORD
 ```
 
-### 3. Configure Triggers
-Edit `triggers.json` to define your rules. You can use any of the following properties for each trigger object:
-
-| Property | Type | Description |
-| :--- | :--- | :--- |
-| `pattern` | `string` | The text or regex pattern to match. |
-| `regex` | `boolean` | Set to `true` to treat `pattern` as a regular expression (case-insensitive). |
-| `response` | `string` | The message text the bot will send. |
-| `type` | `string` | `"regular"` for normal responses or `"temporary"` for self-deleting messages. |
-| `delay` | `number` | **(In milliseconds)** Delay before deleting if `type` is `"temporary"`. Defaults to `5000` (5s). |
-| `triggerOnThreads` | `boolean` | If `false`, the bot ignores messages that are already replies in a thread. |
-| `channels` | `array` | Optional list of Channel IDs (e.g., `["C012345"]`) where the trigger works. |
-| `excludeUsers` | `array` | Optional list of User IDs to ignore (e.g., `["U012345"]`). |
-| `targetChannel` | `string` | Optional Channel ID to send the response to (cross-channel alerting). |
-| `includeLink` | `boolean` | If `true` (and `targetChannel` is set), appends a link to the original message. |
-| `randomAnimalEmoji` | `boolean` | If `true`, replaces `{animal}` placeholders in `response` with a random animal emoji each time. |
-
-### Example Triggers
-```json
-{
-  "pattern": "urgent",
-  "regex": false,
-  "response": "🚨 This message was flagged as urgent!",
-  "type": "temporary",
-  "delay": 30000,
-  "channels": ["C12345"],
-  "triggerOnThreads": false
-}
-```
-
-```json
-{
-  "pattern": ":warning:ALERT",
-  "regex": false,
-  "response": "{animal}{animal}{animal} Action items alert! Please read before taking action.",
-  "type": "permanent",
-  "channels": ["C12345"],
-  "targetChannel": "C67890",
-  "includeLink": true,
-  "randomAnimalEmoji": true
-}
-```
-> Use `{animal}` placeholders in `response` — each one is replaced with a different random animal emoji (e.g. 🦊🐙🦕) to grab attention.
-
-### 4. Deployment
+### 3. Deployment
 ```bash
 # Install dependencies
 npm install
 
-# Run locally
-npx wrangler dev
-
 # Deploy to Cloudflare
 npx wrangler deploy
-
-# Set production secrets
-npx wrangler secret put SLACK_BOT_TOKEN
-npx wrangler secret put SLACK_SIGNING_SECRET
 ```
 
+## Managing Triggers
+
+### Using the Admin UI
+Once deployed, navigate to `https://your-worker-url.workers.dev/admin`.
+1. Log in with your `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+2. Add, edit, or delete triggers directly in the browser.
+3. Click **Save All Changes** to update the KV database instantly.
+
+### Trigger Configuration
+Each trigger supports the following properties:
+
+| Property | Type | Description |
+| :--- | :--- | :--- |
+| `pattern` | `string` | The text or regex pattern to match. |
+| `regex` | `boolean` | Treat `pattern` as a regular expression (case-insensitive). |
+| `response` | `string` | The message text the bot will send. |
+| `type` | `string` | `"permanent"` or `"temporary"`. |
+| `delay` | `number` | Delay (ms) before deletion for `"temporary"` messages. |
+| `triggerOnThreads` | `boolean` | If `false`, ignores replies in threads. |
+| `channels` | `array` | Optional list of Listen Channel IDs. |
+| `excludeUsers` | `array` | Optional list of User IDs to ignore. |
+| `targetChannel` | `string` | Optional Channel ID for cross-channel alerts. |
+
+### Placeholder Support
+Use `{animal}` in your response string to insert a random animal emoji (e.g., 🦁, 🐙, 🦋) automatically. Requires `randomAnimalEmoji: true`.
+
 ## Maintenance
-To update triggers, simply edit `triggers.json` and run `npx wrangler deploy`.
+Triggers are prioritized as follows:
+1. **Cloudflare KV**: If data exists in the `triggers` key, it is used.
+2. **triggers.json**: Used only if the KV database is empty (initial setup).
+
+To update the bot's code, run `npx wrangler deploy`. Your database triggers will remain intact.
