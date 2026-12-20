@@ -1,15 +1,21 @@
 {
-	"name": "slack-word-trigger-bot",
-	"main": "src/index.js",
-	"compatibility_date": "2024-01-01",
-	"observability": {
-		"enabled": true
-	},
-	"kv_namespaces": [
-		{
-			"binding": "TRIGGERS_KV",
-			"id": "c44ef9353f7d4536b75315eecd4fbf36",
-			"remote": true
-		}
-	]
+  "name": "slack-word-trigger-bot",
+  "main": "src/index.js",
+  "compatibility_date": "2025-12-01",
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none"
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "slack-word-trigger-bot-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
 }

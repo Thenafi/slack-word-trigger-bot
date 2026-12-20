@@ -21,3 +21,7 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 triggers.json
+
+# Private exports and local settings
+.dev.vars.*
+*.private.json

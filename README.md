@@ -1,92 +1,118 @@
-# Slack Word Trigger Bot
+# Slack trigger bot
 
-A powerful Slack bot hosted on **Cloudflare Workers** that monitors messages and responds based on keywords or regex patterns. Features a web-based Admin UI for real-time rule management without re-deploying.
+The Cloudflare Worker receives signed Slack message events, matches ordered rules, checks forwarded email links and manages temporary replies. D1 stores the configuration, API key digests, recent checks and pending jobs. One Cloudflare Cron Trigger handles cleanup every minute.
 
-## Features
+The earlier Slack Deno migration proposal is historical. The active implementation uses Cloudflare Workers and D1.
 
--   **Admin Dashboard**: Manage your triggers via a secure web interface at `/admin`.
--   **Dynamic Updates**: Triggers are stored in **Cloudflare KV**, allowing instant updates without code changes.
--   **Keyword & Regex Triggers**: Match messages using simple strings or complex regular expressions.
--   **Temporary Messages**: Automatically delete bot responses after a configurable delay.
--   **Channel Scoping**: Limit triggers to specific channels or groups.
--   **Secure**: Implements Slack request signature verification and Basic Auth for admin access.
--   **Serverless**: Runs on Cloudflare Workers for high performance and low cost.
+## Local development
 
-## Project Structure
+Use Node.js 22.19 or later and the locally installed Wrangler version.
 
--   `src/index.js`: Main worker logic including the Admin UI and Slack event handling.
--   `triggers.json`: Initial seed triggers (fallback for new databases).
--   `wrangler.jsonc`: Cloudflare Worker and KV binding configuration.
-
-## Setup Instructions
-
-### 1. Create a Slack App
-1.  Go to [api.slack.com/apps](https://api.slack.com/apps) and create a new app.
-2.  **OAuth & Permissions**: Add `chat:write`, `channels:history`, `groups:history`, `im:history`, and `mpim:history` scopes.
-3.  **Event Subscriptions**: Enable events and subscribe to `message.channels`, `message.groups`, `message.im`, and `message.mpim`.
-4.  **Install App**: Install to your workspace and copy the **Bot User OAuth Token**.
-5.  **Signing Secret**: Copy the **Signing Secret** from the Basic Information page.
-
-### 2. Configure Cloudflare Resources
-
-#### Create KV Namespaces
-Run the following commands to create your production and preview databases:
-```bash
-npx wrangler kv namespace create TRIGGERS_KV
-npx wrangler kv namespace create TRIGGERS_KV --preview
-```
-Copy the IDs from the output into your `wrangler.jsonc` file.
-
-#### Set Secrets
-Configure your Slack tokens and Admin credentials:
-```bash
-# Slack Secrets
-npx wrangler secret put SLACK_BOT_TOKEN
-npx wrangler secret put SLACK_SIGNING_SECRET
-
-# Admin UI Credentials
-npx wrangler secret put ADMIN_USERNAME
-npx wrangler secret put ADMIN_PASSWORD
+```sh
+npm ci
+npm run db:local
+npm run import:local -- triggers.example.json
+npm test
+npm run build
 ```
 
-### 3. Deployment
-```bash
-# Install dependencies
-npm install
+Use the example import only with a fresh local database. For a private copy of the real rules, put the JSON array in the ignored file `triggers.json` and use `npm run import:local` instead. A new database starts with no keyword rules. The Worker builds without any private files.
 
-# Deploy to Cloudflare
-npx wrangler deploy
+Create a Git-ignored `.dev.vars` containing `ADMIN_USERNAME` and `ADMIN_PASSWORD` for local testing. Use test values. Start `npm run dev` and open [the local admin page](http://localhost:8787/admin). To exercise cleanup locally, request [the scheduled handler](http://localhost:8787/__scheduled) while the dev server is running.
+
+The tests run a bundled Worker against Miniflare D1 and mocked Slack endpoints. They cover signatures, trigger priority, email files, dashboard access, scoped keys, duplicate events and the clock at both five and ten minutes. `npm run build` is a dry run.
+
+## Production cutover from KV
+
+The production ID in `wrangler.jsonc` is intentionally unset until a real database is selected. The all-zero UUID is for local testing. The deployed Worker requires only D1 and its static assets. The old namespace is referenced solely by the import script.
+
+1. Sign in with `npx wrangler login`, confirm the target account with `npx wrangler whoami` and record the current Worker version with `npx wrangler deployments list`. Check `npx wrangler secret list` for `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SLACK_SIGNING_SECRET` and `SLACK_BOT_TOKEN`. Preserve existing values. For a new installation set missing secrets with `npx wrangler secret put NAME`.
+2. Confirm the bot has `chat:write`, `files:read` and the history scopes appropriate to its channels. Subscribe to the corresponding Slack message events, including `message.channels` for public channels. Reinstall the Slack app after changing scopes and confirm it belongs to every monitored channel. The existing signed POST endpoint can stay in place. [Slack file downloads](https://docs.slack.dev/reference/objects/file-object/) require file access.
+3. Create the database with `npx wrangler d1 create slack-word-trigger-bot-db --update-config=false` or use an existing dedicated database. Replace the all-zero `database_id` on the existing `DB` binding with the returned UUID. Keep the local-only setting for development. Do not add a second binding.
+4. Pause edits to the old dashboard while copying rules. Run these commands in order.
+
+```sh
+npx wrangler d1 migrations apply DB --remote
+npm run import:kv
+npm test
+npm run build
+npm run deploy
 ```
 
-## Managing Triggers
+The importer reads the original KV key `triggers`, validates and preserves the ordered rule array, assigns stable IDs to old rules, and enables recipient matching on the existing Castlehost alias rule in #automations unless explicitly disabled. It normalizes the legacy `regular` type to `permanent`. It checks the D1 copy against the source and reads KV again to detect concurrent edits. A second identical import is safe. Different existing D1 rules, including an intentional empty array, block the copy. Missing or invalid KV data stops the operation. The importer never writes to KV. Large imports use a short-lived table to stay within the D1 SQL statement size limit.
 
-### Using the Admin UI
-Once deployed, navigate to `https://your-worker-url.workers.dev/admin`.
-1. Log in with your `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
-2. Add, edit, or delete triggers directly in the browser.
-3. Click **Save All Changes** to update the KV database instantly.
+`npm run deploy` checks the database ID, imported rules and required secret names before deploying. It preserves Worker variables. After deployment, verify the ordered rules in `/admin` and verify Slack URL verification if the request URL changed. Confirm a real forwarded email appears under **Activity** and a temporary test reply disappears on schedule. [Cron changes can take up to 15 minutes to propagate](https://developers.cloudflare.com/workers/configuration/cron-triggers/). The queue catches up on later runs.
 
-### Trigger Configuration
-Each trigger supports the following properties:
+For rollback, restore the recorded Worker version with its original KV binding and remove the scheduled trigger if that version has no scheduled handler. Keep D1 intact. Edits made after cutover are in D1 only. Review outstanding D1 deletions before rolling back since the old code cannot run them.
 
-| Property | Type | Description |
-| :--- | :--- | :--- |
-| `pattern` | `string` | The text or regex pattern to match. |
-| `regex` | `boolean` | Treat `pattern` as a regular expression (case-insensitive). |
-| `response` | `string` | The message text the bot will send. |
-| `type` | `string` | `"permanent"` or `"temporary"`. |
-| `delay` | `number` | Delay (ms) before deletion for `"temporary"` messages. |
-| `triggerOnThreads` | `boolean` | If `false`, ignores replies in threads. |
-| `channels` | `array` | Optional list of Listen Channel IDs. |
-| `excludeUsers` | `array` | Optional list of User IDs to ignore. |
-| `targetChannel` | `string` | Optional Channel ID for cross-channel alerts. |
+## Dashboard and rule behavior
 
-### Placeholder Support
-Use `{animal}` in your response string to insert a random animal emoji (e.g., 🦁, 🐙, 🦋) automatically. Requires `randomAnimalEmoji: true`.
+- **Trigger rules** supports adding, editing, disabling, removing and reordering rules. Save changes to apply them. The first eligible text match wins. If there is no text match, opted-in rules can match the original email To header. Empty or malformed patterns are rejected. A legacy invalid regex is skipped when matching.
+- **Email checks** controls scanning independently. Checks start enabled in #automations (`C04SDEC0UHZ`) only, with an empty trusted host list and a reply for every email. An empty channel list disables scanning. Select **Warnings only** to suppress replies for matched hosts. Turning off checks keeps recipient rules active.
+- **Activity** shows pending jobs, failed deliveries with a retry action, and the latest 20 checks from seven days of history. The bot stores check verdicts, channel and message IDs, timestamps and up to 24 destination hostnames. It does not store email bodies, paths or query strings in check history.
+- **API keys** creates separate read-only or read/write credentials for integrations. The dashboard displays each token once and saves only its SHA-256 digest. Rotate by creating a replacement, updating the integration, then revoking the previous key. Use HTTPS. Keep credentials out of URLs, logs and Git.
 
-## Maintenance
-Triggers are prioritized as follows:
-1. **Cloudflare KV**: If data exists in the `triggers` key, it is used.
-2. **triggers.json**: Used only if the KV database is empty (initial setup).
+| Rule property | Purpose |
+| --- | --- |
+| `id`, `enabled` | Stable identifier assigned automatically and an optional enabled flag that defaults to true |
+| `pattern`, `regex`, `response` | Required match text or case-insensitive regular expression and the Slack reply |
+| `channels`, `excludeUsers` | Optional arrays of Slack IDs. An empty rule channel list listens everywhere |
+| `triggerOnThreads` | Set false to ignore replies |
+| `matchEmailRecipients` | Also match individual original To mailboxes, excluding the sender, CC and quoted text |
+| `targetChannel`, `includeLink` | Send to a different channel and optionally link back to the source |
+| `randomAnimalEmoji` | Replace each `{animal}` with a random emoji |
+| `type`, `delay` | Use `permanent` or `temporary`. Temporary delays are milliseconds, up to one year |
 
-To update the bot's code, run `npx wrangler deploy`. Your database triggers will remain intact.
+### Deletion timing
+
+Choose five minutes (`300000` ms), ten minutes (`600000` ms) or a custom delay on individual rules. Email checks have a separate `deleteAfterMs` setting. Zero keeps check replies indefinitely. Existing delays retain their values. The first available minute after the due time performs deletion. A healthy queue normally deletes within one extra minute, including for legacy sub-minute delays.
+
+The Worker acknowledges Slack before doing file I/O, then records replies in D1 and attempts delivery immediately. A successful temporary post changes its job to a deletion using only the returned channel and message timestamp. Only [messages posted by the bot](https://docs.slack.dev/reference/methods/chat.delete/) can be deleted. The original email and user message are left alone. Replies sharing a thread and expiry may be combined.
+
+The scheduler claims up to 12 due jobs at a time. Two-minute leases recover interrupted work. Slack rate limits and transient errors are retried with backoff. After eight failed attempts, an operator can retry from Activity or the API. Completed job IDs are kept for seven days to suppress Slack retries. As Slack and D1 cannot commit atomically, an interrupted request after Slack accepts a post but before the timestamp is saved could still produce a duplicate.
+
+### Email files and trusted destinations
+
+The Worker handles Slackbot email shares with empty text, inline metadata, Slack JSON envelopes labeled `text/html`, and RFC 822 files. It can request `files.info` and download a private file only from `https://files.slack.com`. It rejects redirects. Previews, quoted To lines and sender addresses cannot establish recipient matches. Forwarded mail delivered directly to a Slack channel address ending in `@castlehost.slack.com` does not establish a `@castlehost.com` alias.
+
+The checker inspects web links in plain text, HTML destinations and forms. It ignores mail and phone links, inline images and tracking pixels. It never opens a URL from the message. Only exact HTTPS hosts can match. Wildcards, credentials, alternate ports, lookalike domains, non-HTTPS links and obvious redirect wrappers require review. No links, incomplete reads and oversized files also produce warnings. Limits include 10 files per message, 1 MiB per download and 500 distinct links per file.
+
+A host match does not authenticate a sender, guarantee page content or validate a redirect chain. Open the provider directly for sensitive requests. Check results are advisory. The bot cannot block clicks.
+
+The three opt-in presets below were reviewed on 20 December 2026. Select the provider buttons to add hosts, inspect the resulting list, then save. They are a conservative selection of web destinations, independent of sender email domains.
+
+| Provider | Exact hosts | Source |
+| --- | --- | --- |
+| Airbnb | `www.airbnb.com`, `www.airbnb.es`, `www.airbnb.it`, `www.airbnb.at`, `www.airbnb.co.uk` | [Airbnb link guidance](https://www.airbnb.com/help/article/971) |
+| Booking.com | `www.booking.com`, `admin.booking.com`, `account.booking.com`, `partner.booking.com` | [Booking.com partner safety and account links](https://www.booking.com/trust-and-safety/partners.en-gb.html) |
+| Vrbo | `www.vrbo.com`, `host.vrbo.com`, `help.vrbo.com`, `accounts.expediagroup.com` | [Vrbo owner account](https://www.vrbo.com/lp/b/owner-account) and [official sign-in change](https://help.vrbo.com/articles/About-the-new-Vrbo-Owner-sign-in-page) |
+
+## Integration API
+
+Create a key in `/admin#keys`. Set `BOT_URL` to the Worker origin and `BOT_API_KEY` to the token in your secret manager. All API requests use `Authorization: Bearer <token>`. A write key can also read. Only browser-admin credentials can manage keys.
+
+```sh
+curl -fsS -H "Authorization: Bearer $BOT_API_KEY" "$BOT_URL/api/v1/config"
+
+curl -fsS -X PATCH -H "Authorization: Bearer $BOT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"enabled":true,"channels":["C04SDEC0UHZ"],"mode":"warnings","deleteAfterMs":600000}' \
+  "$BOT_URL/api/v1/email-settings"
+
+curl -fsS -X POST -H "Authorization: Bearer $BOT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"pattern":"test reminder","response":"Test complete","channels":["C04SDEC0UHZ"],"type":"temporary","delay":300000}' \
+  "$BOT_URL/api/v1/triggers"
+```
+
+| Endpoint under `/api/v1` | Methods | Purpose |
+| --- | --- | --- |
+| `/config` | GET, PUT | Read or replace the complete `{triggers,email}` configuration |
+| `/triggers` | GET, POST, PUT | List in priority order, create one rule or replace the full ordered array |
+| `/triggers/:id` | GET, PATCH, PUT, DELETE | Read, partially update, replace or remove a single rule |
+| `/email-settings` | GET, PATCH, PUT | Manage `enabled`, `channels`, `mode` (`all` or `warnings`), `trustedHosts` and `deleteAfterMs` |
+| `/providers` | GET | Read the optional curated lists without activating them |
+| `/status` | GET | View pending and failed jobs and recent email check results |
+| `/retry` | POST | Retry one failed job with `{"id":"job ID from status"}` |
+
+Configuration reads return an `ETag`. Send it unchanged in `If-Match` on writes to detect concurrent edits. On HTTP 409 or 412, reload, merge and retry. PATCH preserves unspecified fields and replaces supplied lists. PUT replaces the entire resource. The original Basic-authenticated `GET` and `POST /admin/api/triggers` remain available for legacy clients.

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Slack trigger bot</title>
+  <link rel="stylesheet" href="/admin/styles.css">
+  <script defer src="/admin/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="currentColor"/>
+          <path d="M10 9h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H16l-6 5v-5a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2Z" fill="none" stroke="white" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="m19 12-5 5h4l-1 4 5-5h-4z" fill="white" stroke="white" stroke-linejoin="round"/>
+        </svg>
+        Slack trigger bot
+      </div>
+      <div class="actions"><span id="change" role="status">Loading…</span><button id="save" class="primary" disabled>Save changes</button></div>
+    </div>
+    <nav class="wrap" aria-label="Dashboard">
+      <a href="#rules"><span class="long">Trigger </span>Rules <span id="count"></span></a>
+      <a href="#email">Email<span class="long"> checks</span></a>
+      <a href="#activity">Activity</a>
+      <a href="#keys">API keys</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <p id="error" role="alert" hidden></p>
+    <section id="rules" hidden>
+      <div class="heading">
+        <div><h1>Trigger rules</h1><p>Slack messages use the first matching rule, starting at the top.</p></div>
+        <button id="add" class="outline">＋ Add rule</button>
+      </div>
+      <div id="rule-list" class="stack"></div>
+    </section>
+    <section id="email" hidden>
+      <div class="heading"><div><h1>Email checks</h1><p>Check destinations in forwarded emails and reply in the original thread.</p></div></div>
+      <div class="stack">
+        <div class="panel">
+          <div class="row"><div><h2>Scan email links</h2><p>Checks run independently of trigger rules.</p></div>
+            <label class="toggle"><input id="enabled" type="checkbox" role="switch" aria-label="Scan email links"><span></span></label>
+          </div>
+          <div class="grid">
+            <label class="wide">Slack channel IDs<input id="channels" placeholder="C04SDEC0UHZ" autocomplete="off">
+              <small>Separate IDs with commas. An empty list turns off all checks.</small></label>
+            <label>Post a reply for<select id="mode"><option value="all">Every email</option><option value="warnings">Warnings only</option></select></label>
+            <label>Delete the check reply<select id="check-delay"></select></label>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Trusted hosts</h2>
+          <p>Only exact HTTPS hosts match. Adding a host does not include its subdomains. No links are opened.</p>
+          <label class="hosts">One host per line<textarea id="hosts" rows="6" spellcheck="false" placeholder="www.airbnb.com"></textarea></label>
+          <div class="row presets"><strong>Provider lists</strong><div class="actions" id="presets"></div></div>
+          <p id="trust-help"></p>
+          <p class="note">A match checks the destination only. Verify the sender and any payment or login request separately.</p>
+        </div>
+      </div>
+    </section>
+    <section id="activity" hidden>
+      <div class="heading"><div><h1>Activity</h1><p>Upcoming jobs and the latest 20 email checks from the past seven days.</p></div>
+        <button id="refresh">Refresh</button></div>
+      <div class="stack">
+        <div class="panel"><h2>Delivery queue</h2><div id="jobs"></div></div>
+        <div class="panel"><h2>Recent email checks</h2><div id="checks"></div></div>
+      </div>
+    </section>
+    <section id="keys" hidden>
+      <div class="heading"><div><h1>API keys</h1><p>Give each integration its own key. Revoking a key stops its access immediately.</p></div></div>
+      <div class="stack">
+        <form id="new-key" class="panel">
+          <h2>Create an API key</h2>
+          <div class="grid key-fields">
+            <label>Key name<input id="key-name" required maxlength="80" placeholder="e.g. Operations dashboard" autocomplete="off"></label>
+            <label>Access<select id="scope"><option value="read">Read only</option><option value="write">Read and write</option></select></label>
+            <button class="primary" id="create">Create key</button>
+          </div>
+        </form>
+        <div class="panel"><h2>Active keys</h2><div id="key-list"></div></div>
+        <div class="panel"><h2>Connect an integration</h2>
+          <p>Send a bearer token with each request. Only dashboard admins can create and revoke keys.</p>
+          <pre id="example"></pre>
+          <p>Use <code>/triggers</code> for rules, <code>/email-settings</code> for checks and <code>/status</code> for activity.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <dialog id="reveal">
+    <h2>Copy your API key</h2><p>This key is shown once. Save it in a password manager before closing.</p>
+    <input id="token" type="text" aria-label="New API key" readonly autocomplete="off">
+    <div class="actions"><button id="copy" class="primary">Copy key</button><button id="close">Close</button></div>
+  </dialog>
+  <template id="rule-template">
+    <details>
+      <summary>
+        <span class="position"></span>
+        <span class="rule-copy"><strong class="pattern"></strong><span class="summary"></span></span>
+        <span class="tag"></span><span class="chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="panel editor">
+        <div class="row"><h2>Rule settings</h2>
+          <label class="toggle">Enabled<input type="checkbox" data-field="enabled" role="switch"><span></span></label>
+        </div>
+        <div class="grid">
+          <label class="wide">Pattern<input data-field="pattern" required maxlength="2000" placeholder="Keyword, regular expression or Slack mention"></label>
+          <div class="wide choices">
+            <label><input data-field="regex" type="checkbox">Regular expression</label>
+            <label><input data-field="triggerOnThreads" type="checkbox">Allow in threads</label>
+            <label><input data-field="matchEmailRecipients" type="checkbox">Match forwarded email To</label>
+          </div>
+          <label class="wide">Response<textarea data-field="response" rows="4" required maxlength="39000"></textarea></label>
+          <label>Listen in channels<input data-field="channels" placeholder="All channels"></label>
+          <label>Exclude users<input data-field="excludeUsers" placeholder="No exclusions"></label>
+          <label>Target channel ID<input data-field="targetChannel" placeholder="Reply in the original thread"></label>
+          <label>Delete the response<select class="delay"></select></label>
+          <div class="wide choices">
+            <label><input data-field="includeLink" type="checkbox">Link to original in target channel</label>
+            <label><input data-field="randomAnimalEmoji" type="checkbox">Replace {animal} with a random emoji</label>
+          </div>
+          <small class="wide">Use comma-separated Slack IDs. Deletion runs on the first available minute after the delay.</small>
+        </div>
+        <div class="row footer"><div class="actions">
+          <button class="up">↑ Move up</button><button class="down">↓ Move down</button>
+        </div><button class="remove danger">Remove</button></div>
+      </div>
+    </details>
+  </template>
+</body>
+</html>

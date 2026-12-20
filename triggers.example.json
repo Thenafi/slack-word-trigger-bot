@@ -102,5 +102,16 @@
         "includeLink": true,
         "randomAnimalEmoji": true,
         "description": "Example 10: Random animal emoji - Each {animal} placeholder is replaced with a random animal emoji (e.g. 🦊🐙🦕) for attention-grabbing cross-channel alerts"
+    },
+    {
+        "pattern": "[a-zA-Z0-9]+@castlehost\\.com",
+        "regex": true,
+        "matchEmailRecipients": true,
+        "response": "This is a Castlehost alias. Check the shared inbox.",
+        "channels": [
+            "C04SDEC0UHZ"
+        ],
+        "type": "temporary",
+        "delay": 300000
     }
 ]

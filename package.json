@@ -1,15 +1,32 @@
 {
   "name": "slack-word-trigger-bot",
   "version": "1.0.0",
-  "main": "index.js",
+  "main": "src/index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test",
+    "dev": "wrangler dev --local --test-scheduled",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "import:local": "node scripts/import-triggers.js --local",
+    "import:kv": "node scripts/import-triggers.js --remote",
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "deploy": "node scripts/preflight.js && wrangler deploy --keep-vars"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "",
+  "description": "Slack trigger bot with D1, scheduled replies cleanup and forwarded email link checks",
   "devDependencies": {
-    "wrangler": "^4.54.0"
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261216.0",
+    "wrangler": "4.176.0"
+  },
+  "dependencies": {
+    "htmlparser2": "12.0.0",
+    "linkify-it": "6.1.2",
+    "postal-mime": "4.2.1"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
   }
 }
