@@ -40,6 +40,13 @@ const reads = { readOnlyHint: true, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const overwrites = { ...writes, destructiveHint: true };
 
+async function testLinks(event, email) {
+  const { report, replies: [warning] } = await planMessage(event, { triggers: [], email });
+  if (!report) return { checked: false, reason: email.enabled ? 'This channel is not scanned.' : 'Link checks are switched off.' };
+  return { checked: true, verdict: report.verdict, wouldPost: !!warning, reply: warning?.text ?? null,
+    untrusted: report.flagged, dangerous: report.dangerous ?? [] };
+}
+
 function createServer(env) {
   const db = env.DB;
   const server = new McpServer({ name: 'slack-word-trigger-bot', version: '1.0.0' }, { instructions: INSTRUCTIONS });
@@ -136,28 +143,33 @@ function createServer(env) {
       return { changes: { triggers }, result: () => ({ deleted }) };
     }));
 
-  tool('test_message', 'Show which rule a message would trigger and the reply it would produce. Nothing is sent to Slack.', {
+  tool('test_message', 'Show which rule a message or forwarded email would trigger and the reply it would produce. With an email body it also shows whether the link check would post a warning. Nothing is sent to Slack and no link is opened.', {
     channel: z.string().describe('Channel ID the message is posted in'),
     text: z.string().optional().describe('Message text as a person types it. It is converted to the form Slack delivers before matching'),
     user: z.string().optional().describe('User ID of the author, to test excludeUsers'),
     isThreadReply: z.boolean().optional(),
     emailTo: z.string().optional().describe('Test a forwarded email with this original To address instead of message text'),
-    emailBody: z.string().optional().describe('Test a forwarded email with this body text instead of message text'),
-  }, reads, async ({ channel, text, user, isThreadReply, emailTo, emailBody }) => {
-    const isEmail = emailTo !== undefined || emailBody !== undefined;
-    check((text !== undefined) !== isEmail, 'Supply either text, or emailTo and emailBody.');
+    emailSubject: z.string().optional().describe('Subject of the forwarded email'),
+    emailBody: z.string().optional().describe('Plain text body of the forwarded email. Its links are checked'),
+    emailHtml: z.string().optional().describe('HTML body of the forwarded email. Use it to check links behind buttons and images'),
+  }, { ...reads, openWorldHint: true }, async ({ channel, text, user, isThreadReply, emailTo, emailSubject, emailBody, emailHtml }) => {
+    const isEmail = [emailTo, emailSubject, emailBody, emailHtml].some(value => value !== undefined);
+    check((text !== undefined) !== isEmail, 'Supply either text or the email fields.');
     const config = await load();
     const slackText = text === undefined ? undefined : encodeSlack(text);
     const received = slackText === text ? {} : { slackText };
     const event = { type: 'message', channel, ts: '2.0', ...(isThreadReply && { thread_ts: '1.0' }),
       ...(!isEmail ? { text: slackText, user } : { text: '', user: 'USLACKBOT',
-        files: [{ mimetype: 'text/html', content: JSON.stringify({ To: emailTo, 'body-plain': emailBody }) }] }) };
-    // Inline content and a disabled link check keep this free of Slack requests.
+        files: [{ mimetype: 'text/html', content: JSON.stringify({ To: emailTo, subject: emailSubject,
+          'body-plain': emailBody, 'body-html': emailHtml }) }] }) };
+    // Inline content and a missing token keep this free of Slack requests. The
+    // link check runs separately so its warning is not merged into the reply.
     const { rule, replies } = await planMessage(event, { ...config, email: { ...config.email, enabled: false } });
-    if (!rule) return { matched: false, ...received };
+    const links = emailBody || emailHtml ? { linkCheck: await testLinks(event, config.email) } : {};
+    if (!rule) return { matched: false, ...received, ...links };
     const [reply] = replies;
     return { matched: true, ...received, rule: { position: config.triggers.indexOf(rule) + 1, id: rule.id, pattern: rule.pattern },
-      reply: { channel: reply.channel, inThread: !!reply.thread_ts, text: reply.text, deleteAfterMs: reply.delay || null } };
+      reply: { channel: reply.channel, inThread: !!reply.thread_ts, text: reply.text, deleteAfterMs: reply.delay || null }, ...links };
   });
 
   tool('get_email_settings', 'Read the forwarded email link check settings and the optional provider host lists.', {}, reads,

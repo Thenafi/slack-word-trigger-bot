@@ -39,7 +39,7 @@ npx wrangler secret bulk .env
 | --- | --- |
 | `list_rules` | All rules in priority order with IDs and the current revision |
 | `create_rule`, `update_rule`, `delete_rule`, `move_rule` | Edit rules. `update_rule` keeps omitted fields. Updates and deletions return the previous contents |
-| `test_message` | Show which rule a message or forwarded email would trigger. Never posts to Slack |
+| `test_message` | Show which rule a message or forwarded email would trigger, and whether the email's links would cause a warning. Never posts to Slack |
 | `get_email_settings`, `update_email_settings` | Forwarded email link checks |
 | `scan_email_history` | Count the sites linked from past forwarded emails to help choose trusted hosts. Returns no email content |
 | `get_status`, `retry_job` | Delivery queue, recent checks and retrying a failed delivery |

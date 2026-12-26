@@ -24,7 +24,7 @@ before(async () => {
     const url = new URL(req.url);
     if (url.hostname === 'security.cloudflare-dns.com') {
       assert.equal(req.headers.get('Authorization'), null);
-      return Response.json({ Status: 0, Answer: [{ data: '192.0.2.1' }] });
+      return Response.json({ Status: 0, Answer: [{ data: url.searchParams.get('name') === 'malware.example' ? '0.0.0.0' : '192.0.2.1' }] });
     }
     assert.equal(req.headers.get('Authorization'), 'Bearer test-token');
     if (url.pathname === '/api/conversations.history') {
@@ -187,10 +187,41 @@ test('an MCP client can list, create, edit, move, test and delete rules', async 
   assert.deepEqual(await match({ emailTo: 'a033@castlehost.com' }), { matched: false });
   const marker = (await call('create_rule', { pattern: 'markercode', response: 'skip', matchEmailContent: true })).rule;
   assert.equal((await match({ emailBody: 'Hello\n\nMarkerCode\nbye' })).rule.id, marker.id);
-  assert.deepEqual(await match({ emailBody: 'nothing here' }), { matched: false });
+  assert.equal((await match({ emailSubject: 'Re: MarkerCode' })).rule.id, marker.id);
+  assert.equal((await match({ emailBody: 'nothing here' })).matched, false);
   assert.ok((await match({ text: 'x', emailBody: 'x' })).error);
   assert.deepEqual(calls, []);
   assert.equal(await db.prepare('SELECT id FROM jobs').first(), null);
+});
+
+test('test_message shows whether an email link would cause a warning', async () => {
+  const { call } = await connect();
+  const links = async args => (await call('test_message', { channel, ...args })).linkCheck;
+  await call('update_email_settings', { mode: 'warnings', trustedHosts: ['www.airbnb.com'] });
+  await call('create_rule', { pattern: 'markercode', response: 'skip', matchEmailContent: true });
+
+  assert.deepEqual(await links({ emailBody: 'See https://www.airbnb.com/x' }),
+    { checked: true, verdict: 'matched', wouldPost: false, reply: null, untrusted: [], dangerous: [] });
+  const hidden = await call('test_message', { channel, emailBody: 'MarkerCode', emailHtml: '<a href="https://other.example/x">www.airbnb.com</a>' });
+  assert.equal(hidden.reply.text, 'skip');
+  assert.equal(hidden.linkCheck.verdict, 'review');
+  assert.equal(hidden.linkCheck.wouldPost, true);
+  assert.deepEqual(hidden.linkCheck.untrusted, ['other.example']);
+  const bad = await links({ emailBody: 'https://malware.example/x' });
+  assert.equal(bad.verdict, 'dangerous');
+  assert.deepEqual(bad.dangerous, ['malware.example']);
+  assert.match(bad.reply, /DANGER/);
+  assert.equal((await links({ emailBody: 'no links' })).verdict, 'no_links');
+  assert.equal(await links({ emailTo: 'a@example.com' }), undefined);
+  assert.equal(await links({ text: 'https://other.example' }), undefined);
+
+  assert.equal((await links({ channel: 'C0OTHER123', emailBody: 'https://other.example' })).checked, false);
+  await call('update_email_settings', { mode: 'all' });
+  assert.equal((await links({ emailBody: 'https://www.airbnb.com' })).wouldPost, true);
+  await call('update_email_settings', { enabled: false });
+  assert.match((await links({ emailBody: 'https://other.example' })).reason, /off/);
+  assert.deepEqual(calls, []);
+  for (const table of ['jobs', 'email_checks']) assert.equal(await db.prepare('SELECT * FROM ' + table).first(), null);
 });
 
 test('MCP refuses invalid, unknown and stale edits and leaves the configuration alone', async () => {
