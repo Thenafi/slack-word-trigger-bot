@@ -9,6 +9,18 @@ export const PROVIDERS = {
   Vrbo: ['www.vrbo.com', 'host.vrbo.com', 'help.vrbo.com', 'accounts.expediagroup.com'],
 };
 
+// Footer links to a provider's own app and social pages. The path must match
+// exactly, since anyone can post elsewhere on these sites. null allows any path
+// on a host that only the provider controls.
+export const OFFICIAL_PAGES = {
+  'airbnb.sng.link': null,
+  'www.instagram.com': ['/airbnb'],
+  'www.tiktok.com': ['/@airbnb'],
+  'www.youtube.com': ['/@airbnb'],
+  'twitter.com': ['/airbnb'],
+  'www.facebook.com': ['/airbnb'],
+};
+
 export function defaultEmail() {
   return { enabled: true, channels: [AUTOMATIONS_CHANNEL], mode: 'all', trustedHosts: [], deleteAfterMs: 0 };
 }

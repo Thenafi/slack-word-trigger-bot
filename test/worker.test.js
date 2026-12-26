@@ -218,7 +218,8 @@ test('MCP refuses invalid, unknown and stale edits and leaves the configuration 
 test('history scan returns only site totals for email check channels', async () => {
   const { call } = await connect();
   const page = await call('scan_email_history', { channel });
-  assert.deepEqual(page, { messages: 3, emails: 2, incomplete: 0, hosts: { 'www.airbnb.com': 2, 'stripe.example': 1 }, next: '7.1' });
+  assert.deepEqual(page, { messages: 3, emails: 2, incomplete: 0, verdicts: { review: 2 },
+    flagged: { 'www.airbnb.com': 2, 'plain.example': 1, 'stripe.example': 1 }, hosts: { 'www.airbnb.com': 2, 'stripe.example': 1 }, next: '7.1' });
   assert.ok(!JSON.stringify(page).match(/private|secret/));
   assert.equal((await call('scan_email_history', { channel, latest: page.next })).next, null);
   assert.match((await call('scan_email_history', { channel: 'COTHER' })).error, /do not cover/);

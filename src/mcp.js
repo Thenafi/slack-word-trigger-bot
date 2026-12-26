@@ -179,7 +179,7 @@ function createServer(env) {
       result: saved => ({ before: email, email: saved.email }) }));
   });
 
-  tool('scan_email_history', 'Count the sites linked from past forwarded emails, to help choose trusted hosts. Returns hostnames and totals, never email content. Read one page per call and pass next as latest until next is null.', {
+  tool('scan_email_history', 'Count the sites linked from past forwarded emails, to help choose trusted hosts. Also shows how those emails score against the current trusted list and which sites would be flagged. Returns hostnames and totals, never email content. Read one page per call and pass next as latest until next is null.', {
     channel: z.string().describe('Channel ID. Must be one of the email check channels'),
     days: z.number().int().min(1).max(365).optional().describe('How far back to read. Default 60'),
     latest: z.string().optional().describe('Only read messages before this Slack timestamp'),
@@ -187,7 +187,7 @@ function createServer(env) {
   }, { ...reads, openWorldHint: true }, async ({ channel, days = 60, latest, limit = 10 }) => {
     const { email } = await load();
     check(email.channels.includes(channel), 'Email checks do not cover this channel.');
-    return scanHistory(env.SLACK_BOT_TOKEN, { channel, days, latest, limit });
+    return scanHistory(env.SLACK_BOT_TOKEN, { channel, days, latest, limit, trustedHosts: email.trustedHosts });
   });
 
   tool('get_status', 'Show queued and failed Slack deliveries, the latest email checks and any Slack permissions the bot is missing.', {},

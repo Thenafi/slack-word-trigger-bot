@@ -1,6 +1,7 @@
 import PostalMime, { addressParser } from 'postal-mime';
 import { Parser } from 'htmlparser2';
 import { LinkifyIt } from 'linkify-it';
+import { OFFICIAL_PAGES } from './config.js';
 
 const MAX_BYTES = 1024 * 1024;
 const textLinks = new LinkifyIt({ fuzzyLink: true, urlAuth: true });
@@ -195,18 +196,33 @@ function extractLinks(parts) {
   return links;
 }
 
-function classify(raw, approved) {
+function isOfficialPage(url) {
+  if (!Object.hasOwn(OFFICIAL_PAGES, url.hostname)) return false;
+  const paths = OFFICIAL_PAGES[url.hostname];
+  return !paths || paths.includes(url.pathname.toLowerCase().replace(/\/$/, ''));
+}
+
+function classify(raw, approved, depth = 0) {
   // Never resolve or request a destination. Compare the parsed authority, not
   // the link text, a substring, a parent domain, or a query parameter.
   try {
-    const url = new URL(raw.includes('://') ? raw : 'http://' + raw.replace(/^\/\//, ''));
+    const url = new URL(raw.includes('://') && !raw.startsWith('//') ? raw : 'http://' + raw.replace(/^\/\//, ''));
     const host = url.hostname;
     const safeName = /^[a-z0-9.-]{1,253}$/.test(host) && host.includes('.');
+    if (!safeName) return { host: 'invalid destination', matches: false };
     const exact = /^https:\/\//i.test(raw) && !/[\s\\\u0000-\u001f]/.test(raw) &&
-      !url.username && !url.password && !url.port && approved.has(host);
-    // Conservatively request review of common redirect wrappers.
-    const wrapped = [...url.searchParams.values()].some(value => /^(?:https?:)?\/\//i.test(value.trim()));
-    return { host: safeName ? host : 'invalid destination', matches: safeName && exact && !wrapped };
+      !url.username && !url.password && !url.port && (approved.has(host) || isOfficialPage(url));
+    if (!exact) return { host, matches: false };
+    // A trusted site can forward to another address given in the link. Every
+    // such address has to pass the same check, and is reported if it does not.
+    for (const value of url.searchParams.values()) {
+      const target = value.trim();
+      if (!/^(?:https?:)?[\\/]{2}/i.test(target)) continue;
+      if (depth >= 3) return { host, matches: false };
+      const next = classify(target, approved, depth + 1);
+      if (!next.matches) return { host, matches: false, destination: next.destination ?? next.host };
+    }
+    return { host, matches: true };
   } catch {
     return { host: 'invalid destination', matches: false };
   }
@@ -230,9 +246,9 @@ export function scanEmails(emails, trustedHosts) {
       const links = extractLinks(parts);
       if (!links.size) noLinks = true;
       for (const link of links) {
-        const { host, matches } = classify(link, approved);
+        const { host, matches, destination } = classify(link, approved);
         hosts.add(host);
-        if (!matches) flagged.add(host);
+        if (!matches) flagged.add(destination ?? host);
       }
     } catch {
       incomplete = true;

@@ -230,3 +230,22 @@ test('DNS lookups send only hostnames, are capped and report failures as incompl
   assert.equal(calls.length, 15);
   assert.deepEqual(await lookupHosts(['invalid destination', '192.0.2.1']), { dangerous: [], complete: false });
 });
+
+test('forwarding links on a trusted site pass only when their destination does', async () => {
+  const check = async link => (await plan([envelope({ 'body-plain': '', 'body-html': '<a href="' + link.replaceAll('&', '&amp;') + '">x</a>' })],
+    { trustedHosts: ['www.airbnb.com', 'www.vrbo.com'] })).report;
+  const via = target => 'https://www.airbnb.com/interstitial?c=.pi80.x&r=' + encodeURIComponent(target);
+  for (const target of ['https://airbnb.sng.link/A6f9up/qh0lc?_dl=airbnb://s/homes&_smtype=3', 'https://www.instagram.com/airbnb',
+    'https://www.tiktok.com/@airbnb', 'https://www.youtube.com/@airbnb', 'https://twitter.com/Airbnb', 'https://www.vrbo.com/x', via('https://www.vrbo.com/')]) {
+    assert.equal((await check(via(target))).verdict, 'matched', target);
+  }
+  for (const [target, host] of [['https://evil.example/login', 'evil.example'], ['//evil.example', 'evil.example'],
+    ['http://www.vrbo.com', 'www.vrbo.com'], ['https://www.instagram.com/airbnb.help', 'www.instagram.com'],
+    ['https://www.instagram.com/airbnb/../evil', 'www.instagram.com'], ['https://user@www.vrbo.com', 'www.vrbo.com'],
+    ['https://sng.link/x', 'sng.link'], ['https://airbnb.sng.link.evil.example', 'evil.example'],
+    ['https://airbnb.sng.link/x?u=https://evil.example', 'evil.example'], [via('https://evil.example'), 'evil.example']]) {
+    const report = await check(via(target));
+    assert.equal(report.verdict, 'review', target);
+    assert.ok(report.flagged[0].endsWith(host), target + ' ' + report.flagged);
+  }
+});
