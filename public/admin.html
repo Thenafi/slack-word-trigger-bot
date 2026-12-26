@@ -75,26 +75,37 @@
         <span class="tag"></span><span class="chevron" aria-hidden="true"></span>
       </summary>
       <div class="panel editor">
-        <div class="row"><h2>Rule settings</h2>
+        <div class="row"><div><h2>Rule settings</h2><p>Turn Enabled off to pause this rule without deleting it.</p></div>
           <label class="toggle">Enabled<input type="checkbox" data-field="enabled" role="switch"><span></span></label>
         </div>
         <div class="grid">
-          <label class="wide">Pattern<input data-field="pattern" required maxlength="2000" placeholder="Keyword, regular expression or Slack mention"></label>
+          <label class="wide">Pattern<input data-field="pattern" required maxlength="2000" placeholder="Keyword, regular expression or Slack mention">
+            <small>The word or phrase to look for in messages. Upper and lower case are treated the same. To react when someone is mentioned, use their ID like this: &lt;@U0123456789&gt;</small></label>
           <div class="wide choices">
-            <label><input data-field="regex" type="checkbox">Regular expression</label>
-            <label><input data-field="triggerOnThreads" type="checkbox">Allow in threads</label>
-            <label><input data-field="matchEmailRecipients" type="checkbox">Match forwarded email To</label>
+            <label><input data-field="regex" type="checkbox"><span>Regular expression
+              <small>For advanced patterns. For example, early check|late check matches either phrase. Leave off for ordinary words.</small></span></label>
+            <label><input data-field="triggerOnThreads" type="checkbox"><span>Allow in threads
+              <small>Also react to replies inside threads. When off, only messages posted directly in the channel count.</small></span></label>
+            <label><input data-field="matchEmailRecipients" type="checkbox"><span>Match forwarded email To
+              <small>Also check the address a forwarded email was originally sent to, such as name@example.com.</small></span></label>
           </div>
-          <label class="wide">Response<textarea data-field="response" rows="4" required maxlength="39000"></textarea></label>
-          <label>Listen in channels<input data-field="channels" placeholder="All channels"></label>
-          <label>Exclude users<input data-field="excludeUsers" placeholder="No exclusions"></label>
-          <label>Target channel ID<input data-field="targetChannel" placeholder="Reply in the original thread"></label>
-          <label>Delete the response<select class="delay"></select></label>
+          <label class="wide">Response<textarea data-field="response" rows="4" required maxlength="39000"></textarea>
+            <small>The message the bot posts when the pattern is found. Add &lt;!here&gt; to notify everyone active in the channel.</small></label>
+          <label>Listen in channels<input data-field="channels" placeholder="All channels">
+            <small>Only react in these channels. Leave empty to react in every channel the bot has joined.</small></label>
+          <label>Exclude users<input data-field="excludeUsers" placeholder="No exclusions">
+            <small>Ignore messages written by these people. Leave empty to react to everyone.</small></label>
+          <label>Target channel ID<input data-field="targetChannel" placeholder="Reply in the original thread">
+            <small>Post the response in this channel instead. Leave empty to reply in a thread under the message.</small></label>
+          <label>Delete the response<select class="delay"></select>
+            <small>Remove the bot's response after this time. Deletion runs once a minute, so it can take about a minute longer.</small></label>
           <div class="wide choices">
-            <label><input data-field="includeLink" type="checkbox">Link to original in target channel</label>
-            <label><input data-field="randomAnimalEmoji" type="checkbox">Replace {animal} with a random emoji</label>
+            <label><input data-field="includeLink" type="checkbox"><span>Link to original in target channel
+              <small>Add a link back to the message that set off the rule. Only used when a target channel is set.</small></span></label>
+            <label><input data-field="randomAnimalEmoji" type="checkbox"><span>Replace {animal} with a random emoji
+              <small>Write {animal} in the response and the bot swaps it for a random animal, such as 🦊.</small></span></label>
           </div>
-          <small class="wide">Use comma-separated Slack IDs. Deletion runs on the first available minute after the delay.</small>
+          <p class="wide note"><strong>Finding Slack IDs:</strong> for a channel, open its details and scroll to the bottom of About. For a person, open their profile, choose More (⋮), then Copy member ID. Separate several IDs with commas.</p>
         </div>
         <div class="row footer"><div class="actions">
           <button class="up">↑ Move up</button><button class="down">↓ Move down</button>
