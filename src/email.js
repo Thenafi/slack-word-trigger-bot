@@ -165,8 +165,8 @@ function extractLinks(parts) {
   function fromText(text) {
     for (const link of textLinks.match(text) || []) {
       // A name such as "Booking.com" written in a sentence has no scheme to
-      // judge, so only its host has to be trusted. Written http:// links and
-      // real HTML destinations keep the strict HTTPS check.
+      // judge, so only its host has to be trusted. Real HTML destinations must
+      // still be complete web addresses.
       if (link.schema !== 'mailto:') add(link.schema ? link.raw : 'https://' + link.raw);
     }
   }
@@ -213,8 +213,10 @@ function classify(raw, approved, depth = 0) {
     const host = url.hostname;
     const safeName = /^[a-z0-9.-]{1,253}$/.test(host) && host.includes('.');
     if (!safeName) return { host: 'invalid destination', matches: false };
-    const exact = /^https:\/\//i.test(raw) && !/[\s\\\u0000-\u001f]/.test(raw) &&
-      !url.username && !url.password && !url.port && (approved.has(host) || isOfficialPage(url));
+    // Trusted hosts may use http://, which signatures often still do.
+    const exact = /^https?:\/\//i.test(raw) && !/[\s\\\u0000-\u001f]/.test(raw) &&
+      !url.username && !url.password && !url.port &&
+      (approved.has(host) || (url.protocol === 'https:' && isOfficialPage(url)));
     if (!exact) return { host, matches: false };
     // A trusted site can forward to another address given in the link. Every
     // such address has to pass the same check, and is reported if it does not.
@@ -237,6 +239,19 @@ export function linkedHosts(parts) {
     const links = [...extractLinks(parts)].filter(link => /^https:\/\//i.test(link));
     return new Set(links.map(link => classify(link, new Set()).host).filter(host => host !== 'invalid destination'));
   } catch { return new Set(); }
+}
+
+// Trusted hosts whose links still fail, such as ones with a port or login.
+export function strictFailures(parts, trustedHosts) {
+  const approved = new Set(trustedHosts), failed = new Set();
+  try {
+    for (const link of extractLinks(parts)) {
+      const { host, matches, destination } = classify(link, approved);
+      if (matches || destination || !approved.has(host)) continue;
+      failed.add(host);
+    }
+  } catch { /* Unreadable link sets are counted as incomplete. */ }
+  return failed;
 }
 
 export function scanEmails(emails, trustedHosts) {

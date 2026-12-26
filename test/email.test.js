@@ -88,7 +88,7 @@ test('checks actual href, mixed destinations, forms, credentials, insecure schem
   for (const href of [
     'https://www.airbnb.com.example.org/path', 'https://www.airbnb.com@other.example/',
     'https://other.example@www.airbnb.com/', 'https://account.booking.com:8443/path',
-    'https://fake.vrbo.com/', 'http://www.airbnb.com/', '//www.vrbo.com/',
+    'https://fake.vrbo.com/', 'http://fake.vrbo.com/', 'http://user@www.airbnb.com/', 'http://www.airbnb.com:8080/', '//www.vrbo.com/',
     'https://www.vrbo.com/path?next=https%3A%2F%2Fother.example', 'javascript:void(0)',
     'data:text/plain,hello', '/relative/path', 'https://evil&#46;example',
   ]) {
@@ -236,11 +236,11 @@ test('forwarding links on a trusted site pass only when their destination does',
     { trustedHosts: ['www.airbnb.com', 'www.vrbo.com'] })).report;
   const via = target => 'https://www.airbnb.com/interstitial?c=.pi80.x&r=' + encodeURIComponent(target);
   for (const target of ['https://airbnb.sng.link/A6f9up/qh0lc?_dl=airbnb://s/homes&_smtype=3', 'https://www.instagram.com/airbnb',
-    'https://www.tiktok.com/@airbnb', 'https://www.youtube.com/@airbnb', 'https://twitter.com/Airbnb', 'https://www.vrbo.com/x', via('https://www.vrbo.com/')]) {
+    'https://www.tiktok.com/@airbnb', 'https://www.youtube.com/@airbnb', 'https://twitter.com/Airbnb', 'https://www.vrbo.com/x', 'http://www.vrbo.com', via('https://www.vrbo.com/')]) {
     assert.equal((await check(via(target))).verdict, 'matched', target);
   }
   for (const [target, host] of [['https://evil.example/login', 'evil.example'], ['//evil.example', 'evil.example'],
-    ['http://www.vrbo.com', 'www.vrbo.com'], ['https://www.instagram.com/airbnb.help', 'www.instagram.com'],
+    ['http://evil.example', 'evil.example'], ['http://www.instagram.com/airbnb', 'www.instagram.com'], ['https://www.instagram.com/airbnb.help', 'www.instagram.com'],
     ['https://www.instagram.com/airbnb/../evil', 'www.instagram.com'], ['https://user@www.vrbo.com', 'www.vrbo.com'],
     ['https://sng.link/x', 'sng.link'], ['https://airbnb.sng.link.evil.example', 'evil.example'],
     ['https://airbnb.sng.link/x?u=https://evil.example', 'evil.example'], [via('https://evil.example'), 'evil.example']]) {
@@ -250,11 +250,12 @@ test('forwarding links on a trusted site pass only when their destination does',
   }
 });
 
-test('a trusted site named in a sentence passes, while other names and http links do not', async () => {
+test('trusted sites pass when named in a sentence or linked over http, while others do not', async () => {
   const check = async (text, html = '') => (await plan([envelope({ 'body-plain': text, 'body-html': html })], { trustedHosts: ['booking.com'] })).report;
   assert.equal((await check('Your Booking.com reservation is confirmed')).verdict, 'matched');
   assert.equal((await check('', '<p>Your <b>Booking.com</b> stay</p>')).verdict, 'matched');
-  for (const text of ['http://booking.com/x', 'See Booking.com.evil-site.net', 'Go to evil-site.net', 'booking.com:8443/x']) {
+  assert.equal((await check('http://booking.com/x', '<a href="http://booking.com/">x</a>')).verdict, 'matched');
+  for (const text of ['http://evil-site.net/x', 'http://booking.com.evil-site.net', 'See Booking.com.evil-site.net', 'Go to evil-site.net', 'booking.com:8443/x']) {
     assert.notEqual((await check(text)).verdict, 'matched', text);
   }
   assert.equal((await check('', '<a href="booking.com">x</a>')).verdict, 'review');

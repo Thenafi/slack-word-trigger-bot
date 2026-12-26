@@ -1,5 +1,5 @@
 import { check } from './config.js';
-import { linkedHosts, readEmail, scanEmails } from './email.js';
+import { linkedHosts, readEmail, scanEmails, strictFailures } from './email.js';
 import { isSlackbot } from './messages.js';
 
 // Count the HTTPS sites linked from past forwarded emails. Returns hostnames
@@ -16,7 +16,7 @@ export async function scanHistory(token, { channel, days, latest, limit, trusted
   check(response.status !== 429, 'Slack rate limit reached. Try again in a minute.', 429);
   const page = await response.json();
   check(page.ok, 'Slack refused the history request: ' + page.error, 502);
-  const totals = new Map(), flagged = new Map(), verdicts = {};
+  const totals = new Map(), flagged = new Map(), strict = new Map(), verdicts = {};
   const count = (map, host) => map.set(host, (map.get(host) || 0) + 1);
   const sorted = map => Object.fromEntries([...map].sort((a, b) => b[1] - a[1]));
   const result = { messages: page.messages.length, emails: 0, incomplete: 0 };
@@ -31,8 +31,9 @@ export async function scanHistory(token, { channel, days, latest, limit, trusted
       const report = scanEmails([mail], trustedHosts);
       verdicts[report.verdict] = (verdicts[report.verdict] || 0) + 1;
       for (const host of report.flagged) count(flagged, host);
+      for (const host of strictFailures(mail, trustedHosts)) count(strict, host);
     }
   }
-  return { ...result, verdicts, flagged: sorted(flagged), hosts: sorted(totals),
+  return { ...result, verdicts, flagged: sorted(flagged), trustedButFlagged: sorted(strict), hosts: sorted(totals),
     next: page.has_more ? page.messages.at(-1).ts : null };
 }

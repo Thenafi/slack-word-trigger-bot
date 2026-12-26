@@ -1,7 +1,7 @@
 export const AUTOMATIONS_CHANNEL = 'C04SDEC0UHZ';
 export const ALIAS_PATTERN = '[a-zA-Z0-9]+@castlehost\\.com';
 
-// Exact HTTPS hosts from the providers' help and account pages. Opt in per
+// Exact hosts from the providers' help and account pages. Opt in per
 // provider in the dashboard. See README for the sources and review date.
 export const PROVIDERS = {
   Airbnb: ['www.airbnb.com', 'www.airbnb.es', 'www.airbnb.it', 'www.airbnb.at', 'www.airbnb.co.uk'],
