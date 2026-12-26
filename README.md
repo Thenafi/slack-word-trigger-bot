@@ -111,7 +111,7 @@ Choose five minutes (`300000` ms), ten minutes (`600000` ms) or a custom delay o
 
 The Worker acknowledges Slack before doing file I/O, then records replies in D1 and attempts delivery immediately. A successful temporary post changes its job to a deletion using only the returned channel and message timestamp. Only [messages posted by the bot](https://docs.slack.dev/reference/methods/chat.delete/) can be deleted. The original email and user message are left alone. Replies sharing a thread and expiry may be combined.
 
-The scheduler claims up to 12 due jobs at a time. Two-minute leases recover interrupted work. Slack rate limits and transient errors are retried with backoff. After eight failed attempts, an operator can retry from Activity or the `retry_job` tool. Completed job IDs are kept for seven days to suppress Slack retries. As Slack and D1 cannot commit atomically, an interrupted request after Slack accepts a post but before the timestamp is saved could still produce a duplicate.
+The scheduler claims up to 12 due jobs at a time. Two-minute leases recover interrupted work. Slack rate limits and transient errors are retried with backoff. After eight failed attempts, an operator can retry from Activity or the `retry_job` tool. Completed job IDs are kept for seven days to suppress Slack retries, and failed deliveries are deleted after the same time. As Slack and D1 cannot commit atomically, an interrupted request after Slack accepts a post but before the timestamp is saved could still produce a duplicate.
 
 ### Email files and trusted destinations
 

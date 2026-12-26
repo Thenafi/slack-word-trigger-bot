@@ -99,7 +99,7 @@ export async function scheduled(controller, env) {
   if (new Date(controller.scheduledTime).getUTCMinutes() === 0) {
     const before = Date.now() - RETENTION;
     await env.DB.batch([
-      env.DB.prepare("DELETE FROM jobs WHERE status='done' AND due_at < ?").bind(before),
+      env.DB.prepare("DELETE FROM jobs WHERE status!='pending' AND due_at < ?").bind(before),
       env.DB.prepare('DELETE FROM email_checks WHERE checked_at < ?').bind(before),
     ]);
   }

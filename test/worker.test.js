@@ -423,6 +423,19 @@ test('Slack Retry-After, expired leases and already deleted messages are handled
   assert.equal(await job(), null);
 });
 
+test('hourly cleanup removes week-old records, including failed deliveries, and keeps the rest', async () => {
+  const old = Date.now() - 8 * 86400_000, recent = Date.now() - 6 * 86400_000, later = Date.now() + 86400_000;
+  const job = (id, status, due) => db.prepare(
+    "INSERT INTO jobs (id,event_id,action,channel,payload,due_at,status) VALUES (?,?,'post',?,'{}',?,?)").bind(id, id, channel, due, status);
+  const scan = (id, at) => db.prepare(
+    "INSERT INTO email_checks (event_id,channel,source_ts,checked_at,verdict,hosts) VALUES (?,?,'1.1',?,'review','[]')").bind(id, channel, at);
+  await db.batch([job('done-old', 'done', old), job('failed-old', 'failed', old), job('done-new', 'done', recent),
+    job('failed-new', 'failed', recent), job('waiting', 'pending', later), scan('scan-old', old), scan('scan-new', recent)]);
+  await scheduled({ scheduledTime: 0 }, { DB: db, SLACK_BOT_TOKEN: 'fake' });
+  assert.deepEqual((await db.prepare('SELECT id FROM jobs ORDER BY id').all()).results.map(r => r.id), ['done-new', 'failed-new', 'waiting']);
+  assert.deepEqual((await db.prepare('SELECT event_id FROM email_checks').all()).results.map(r => r.event_id), ['scan-new']);
+});
+
 test('the migration round-trips private UTF-8 data of different sizes and never overwrites rules', async () => {
   for (const repeats of [1, 3000]) {
     const text = JSON.stringify([{ pattern: 'a', response: "quoted ' text; 🐙\n".repeat(repeats) }]);
