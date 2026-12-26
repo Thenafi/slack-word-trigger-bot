@@ -249,3 +249,13 @@ test('forwarding links on a trusted site pass only when their destination does',
     assert.ok(report.flagged[0].endsWith(host), target + ' ' + report.flagged);
   }
 });
+
+test('a trusted site named in a sentence passes, while other names and http links do not', async () => {
+  const check = async (text, html = '') => (await plan([envelope({ 'body-plain': text, 'body-html': html })], { trustedHosts: ['booking.com'] })).report;
+  assert.equal((await check('Your Booking.com reservation is confirmed')).verdict, 'matched');
+  assert.equal((await check('', '<p>Your <b>Booking.com</b> stay</p>')).verdict, 'matched');
+  for (const text of ['http://booking.com/x', 'See Booking.com.evil-site.net', 'Go to evil-site.net', 'booking.com:8443/x']) {
+    assert.notEqual((await check(text)).verdict, 'matched', text);
+  }
+  assert.equal((await check('', '<a href="booking.com">x</a>')).verdict, 'review');
+});

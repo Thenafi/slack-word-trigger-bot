@@ -164,7 +164,10 @@ function extractLinks(parts) {
   };
   function fromText(text) {
     for (const link of textLinks.match(text) || []) {
-      if (link.schema !== 'mailto:') add(link.raw);
+      // A name such as "Booking.com" written in a sentence has no scheme to
+      // judge, so only its host has to be trusted. Written http:// links and
+      // real HTML destinations keep the strict HTTPS check.
+      if (link.schema !== 'mailto:') add(link.schema ? link.raw : 'https://' + link.raw);
     }
   }
   for (const text of parts.plain) fromText(text);
