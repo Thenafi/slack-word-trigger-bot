@@ -212,6 +212,14 @@ function classify(raw, approved) {
   }
 }
 
+// Every HTTPS host an email links to. Unreadable link sets return nothing.
+export function linkedHosts(parts) {
+  try {
+    const links = [...extractLinks(parts)].filter(link => /^https:\/\//i.test(link));
+    return new Set(links.map(link => classify(link, new Set()).host).filter(host => host !== 'invalid destination'));
+  } catch { return new Set(); }
+}
+
 export function scanEmails(emails, trustedHosts) {
   const approved = new Set(trustedHosts);
   const hosts = new Set(), flagged = new Set();
@@ -236,13 +244,16 @@ export function scanEmails(emails, trustedHosts) {
     flagged: [...flagged].slice(0, 24) };
 }
 
-export function checkMessage({ verdict, hosts, flagged }) {
-  const names = (flagged.length ? flagged : hosts).slice(0, 6).map(h => h.replaceAll('.', '[.]')).join(', ');
+export function checkMessage({ verdict, hosts, flagged, dangerous, dnsComplete }) {
+  const names = (dangerous?.length ? dangerous : flagged.length ? flagged : hosts).slice(0, 6).map(h => h.replaceAll('.', '[.]')).join(', ');
   const details = names ? '\n' + names : '';
+  if (verdict === 'dangerous') return '🚨 Email link check • DANGER: known malware or phishing site' + details +
+    '\nDo not open the links, reply or sign in.';
   if (verdict === 'matched') return '✅ Email link check • All detected web links match the trusted host list.' +
     details + '\nThis does not verify the sender or the request.';
   if (verdict === 'no_links') return '⚠️ Email link check • No web links found. Verify the request independently.';
   if (verdict === 'incomplete') return '⚠️ Email link check • Could not inspect the entire email. Verify it independently before acting.' + details;
-  return '⚠️ Email link check • Unapproved or unverified destinations' + details +
+  return '⚠️ Email link check • Not on the trusted list' + details +
+    (dnsComplete ? '\nNot a known malware or phishing site, but that does not prove it is safe.' : '\nThe malware and phishing check could not be completed.') +
     '\nOpen the official app or site directly before acting.';
 }

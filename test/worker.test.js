@@ -21,8 +21,19 @@ let mf, db, calls, apiFetch;
 before(async () => {
   const bundle = await build({ entryPoints: ['src/index.js'], format: 'esm', target: 'es2022', bundle: true, write: false });
   const outbound = async req => {
-    assert.equal(req.headers.get('Authorization'), 'Bearer test-token');
     const url = new URL(req.url);
+    if (url.hostname === 'security.cloudflare-dns.com') {
+      assert.equal(req.headers.get('Authorization'), null);
+      return Response.json({ Status: 0, Answer: [{ data: '192.0.2.1' }] });
+    }
+    assert.equal(req.headers.get('Authorization'), 'Bearer test-token');
+    if (url.pathname === '/api/conversations.history') {
+      const mail = links => ({ mimetype: 'text/html', content: JSON.stringify({ To: 'a@example.com', 'body-plain': 'private words ' + links }) });
+      return Response.json({ ok: true, has_more: !url.searchParams.get('latest'), messages: [
+        { user: 'USLACKBOT', ts: '9.1', files: [mail('https://www.airbnb.com/a https://www.airbnb.com/b http://plain.example')] },
+        { user: 'U1', ts: '8.1', text: 'https://chat.example' },
+        { user: 'USLACKBOT', ts: '7.1', files: [mail('https://www.airbnb.com/c https://stripe.example/?t=secret')] }] });
+    }
     if (url.pathname === '/api/auth.test') return Response.json({ ok: true }, { headers: { 'x-oauth-scopes': 'chat:write,channels:history' } });
     const data = req.method === 'POST' ? await req.json() : null;
     calls.push({ url, data });
@@ -145,7 +156,7 @@ test('an MCP client can list, create, edit, move, test and delete rules', async 
   const { client, call } = await connect();
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(t => t.name).sort(), ['create_rule', 'delete_rule', 'get_email_settings', 'get_status',
-    'list_rules', 'move_rule', 'retry_job', 'test_message', 'update_email_settings', 'update_rule']);
+    'list_rules', 'move_rule', 'retry_job', 'scan_email_history', 'test_message', 'update_email_settings', 'update_rule']);
   assert.deepEqual(await call('list_rules'), { revision: 0, rules: [] });
   const ping = (await call('create_rule', { ...rule, channels: [channel] })).rule;
   assert.equal(ping.position, 1);
@@ -202,6 +213,15 @@ test('MCP refuses invalid, unknown and stale edits and leaves the configuration 
   assert.deepEqual(saved.email, { ...defaultEmail(), mode: 'warnings', trustedHosts: ['www.airbnb.com'] });
   assert.deepEqual((await call('get_email_settings')).email, saved.email);
   assert.deepEqual(await call('get_status'), { jobs: [], failed: [], checks: [], slack: { missingScopes: ['files:read'] } });
+});
+
+test('history scan returns only site totals for email check channels', async () => {
+  const { call } = await connect();
+  const page = await call('scan_email_history', { channel });
+  assert.deepEqual(page, { messages: 3, emails: 2, incomplete: 0, hosts: { 'www.airbnb.com': 2, 'stripe.example': 1 }, next: '7.1' });
+  assert.ok(!JSON.stringify(page).match(/private|secret/));
+  assert.equal((await call('scan_email_history', { channel, latest: page.next })).next, null);
+  assert.match((await call('scan_email_history', { channel: 'COTHER' })).error, /do not cover/);
 });
 
 test('a delay without a temporary type is refused instead of leaving a permanent reply', async () => {

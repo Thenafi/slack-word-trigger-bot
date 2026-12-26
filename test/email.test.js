@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeRules, defaultEmail, ALIAS_PATTERN, AUTOMATIONS_CHANNEL, PROVIDERS } from '../src/config.js';
 import { readEmail, scanEmails, toAddresses } from '../src/email.js';
+import { lookupHosts } from '../src/dns.js';
 import { planMessage, processMessage } from '../src/messages.js';
 
 const alias = { pattern: ALIAS_PATTERN, regex: true, response: 'Correct alias', channels: [AUTOMATIONS_CHANNEL] };
@@ -9,8 +10,9 @@ const base = { type: 'message', user: 'USLACKBOT', bot_id: 'B07MBEX645D', text: 
 const envelope = (headers = {}) => ({ mimetype: 'text/html', content: JSON.stringify({
   To: 'forward@castlehost.slack.com', 'body-plain': 'See https://www.airbnb.com/rooms/1', ...headers,
 }) });
-const plan = (files, settings = {}, rules = [alias], event = {}) => planMessage(
-  { ...base, files, ...event }, { triggers: normalizeRules(rules), email: { ...defaultEmail(), ...settings } }, 'mock');
+const clean = async () => ({ dangerous: [], complete: true });
+const plan = (files, settings = {}, rules = [alias], event = {}, lookup = clean) => planMessage(
+  { ...base, files, ...event }, { triggers: normalizeRules(rules), email: { ...defaultEmail(), ...settings } }, 'mock', lookup);
 const hosts = Object.values(PROVIDERS).flat();
 
 test('legacy alias compatibility is independent of order and honors opt-out', () => {
@@ -189,4 +191,42 @@ test('opted-in rules match the subject and visible body of a forwarded email, an
   assert.deepEqual(await texts(envelope({ 'body-plain': 'markercode' }), [{ ...marker, matchEmailContent: false, matchEmailRecipients: true }]), []);
   assert.deepEqual(await texts(envelope({ To: 'markercode@example.com' })), []);
   assert.deepEqual(await texts(envelope({ To: 'a1@castlehost.com', 'body-plain': 'markercode' }), [alias, marker]), ['Correct alias']);
+});
+
+test('sites outside the trusted list get a DNS check that warns but never approves', async () => {
+  const asked = [];
+  const mail = envelope({ 'body-plain': 'https://www.airbnb.com/a https://new.example/x https://bad.example/y' });
+  const check = result => plan([mail], { trustedHosts: ['www.airbnb.com'], mode: 'warnings' }, [], {}, async list => (asked.push(...list), result));
+  const danger = await check({ dangerous: ['bad.example'], complete: true });
+  assert.deepEqual(asked.sort(), ['bad.example', 'new.example']);
+  assert.equal(danger.report.verdict, 'dangerous');
+  assert.equal(danger.report.hosts[0], 'bad.example');
+  assert.match(danger.replies[0].text, /DANGER[\s\S]+bad\[\.\]example/);
+  assert.ok(!danger.replies[0].text.includes('new[.]example'));
+  const unlisted = await check({ dangerous: [], complete: true });
+  assert.equal(unlisted.report.verdict, 'review');
+  assert.match(unlisted.replies[0].text, /does not prove it is safe/);
+  assert.match((await check({ dangerous: [], complete: false })).replies[0].text, /could not be completed/);
+  const trusted = await plan([envelope()], { trustedHosts: ['www.airbnb.com'] }, [], {}, async () => assert.fail('no lookup expected'));
+  assert.equal(trusted.report.verdict, 'matched');
+});
+
+test('DNS lookups send only hostnames, are capped and report failures as incomplete', async t => {
+  let calls = [], reply = () => Response.json({ Status: 0, Answer: [{ data: '192.0.2.1' }] });
+  t.mock.method(globalThis, 'fetch', async (url, init) => { calls.push([url, init]); return reply(url.searchParams.get('name')); });
+  assert.deepEqual(await lookupHosts(['a.example', 'b.example']), { dangerous: [], complete: true });
+  assert.ok(calls.every(([url, init]) => url.hostname === 'security.cloudflare-dns.com' && !init.headers.Authorization));
+  reply = name => Response.json({ Status: 0, Answer: [{ data: name === 'b.example' ? '0.0.0.0' : '192.0.2.1' }] });
+  assert.deepEqual(await lookupHosts(['a.example', 'b.example']), { dangerous: ['b.example'], complete: true });
+  reply = () => Response.json({ Status: 3 });
+  assert.equal((await lookupHosts(['gone.example'])).complete, true);
+  for (const failure of [() => new Response('', { status: 503 }), () => Response.json({ Status: 2 }), () => { throw new Error('down'); }]) {
+    reply = failure;
+    assert.deepEqual(await lookupHosts(['a.example']), { dangerous: [], complete: false });
+  }
+  calls = [];
+  reply = () => Response.json({ Status: 0 });
+  assert.equal((await lookupHosts(Array.from({ length: 20 }, (_, i) => 'h' + i + '.example'))).complete, false);
+  assert.equal(calls.length, 15);
+  assert.deepEqual(await lookupHosts(['invalid destination', '192.0.2.1']), { dangerous: [], complete: false });
 });

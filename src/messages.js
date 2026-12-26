@@ -1,4 +1,5 @@
 import { ALIAS_PATTERN, readConfig } from './config.js';
+import { lookupHosts } from './dns.js';
 import { emailText, readEmail, scanEmails, checkMessage, emailType } from './email.js';
 import { enqueue, runJobs } from './jobs.js';
 import { decodeSlack } from './slack-text.js';
@@ -6,7 +7,7 @@ import { decodeSlack } from './slack-text.js';
 const animals = ['🦎','🐸','🦊','🐼','🐨','🦁','🐯','🐻','🐙','🦑','🦈','🐬','🐳','🦩','🦜',
   '🦚','🦋','🐝','🐞','🦂','🐢','🐍','🦕','🦖','🐊','🦧','🦥','🦦','🦔','🐿️'];
 
-function isSlackbot(event) {
+export function isSlackbot(event) {
   return event.user === 'USLACKBOT' || event.bot_id === 'B01' || event.bot_id === 'B07MBEX645D';
 }
 
@@ -31,7 +32,7 @@ function triggerReply(rule, event) {
   };
 }
 
-export async function planMessage(event, { triggers, email }, token) {
+export async function planMessage(event, { triggers, email }, token, lookup = lookupHosts) {
   const files = Array.isArray(event.files) ? event.files : [];
   const slackbot = isSlackbot(event);
   const text = event.bot_id || (slackbot && files.length) ? '' : decodeSlack(event.text || '');
@@ -68,6 +69,16 @@ export async function planMessage(event, { triggers, email }, token) {
       })));
     }
     if (scan && emails.length) report = scanEmails(emails, email.trustedHosts);
+    if (report?.flagged.length) {
+      // Second check, for sites that are not on the trusted list.
+      const { dangerous, complete } = await lookup(report.flagged);
+      report.dnsComplete = complete;
+      if (dangerous.length) {
+        report.verdict = 'dangerous';
+        report.dangerous = dangerous;
+        report.hosts = [...new Set([...dangerous, ...report.hosts])];
+      }
+    }
   }
   const replies = rule ? [triggerReply(rule, event)] : [];
   if (report && (email.mode === 'all' || report.verdict !== 'matched')) {

@@ -41,6 +41,7 @@ npx wrangler secret bulk .env
 | `create_rule`, `update_rule`, `delete_rule`, `move_rule` | Edit rules. `update_rule` keeps omitted fields. Updates and deletions return the previous contents |
 | `test_message` | Show which rule a message or forwarded email would trigger. Never posts to Slack |
 | `get_email_settings`, `update_email_settings` | Forwarded email link checks |
+| `scan_email_history` | Count the sites linked from past forwarded emails to help choose trusted hosts. Returns no email content |
 | `get_status`, `retry_job` | Delivery queue, recent checks and retrying a failed delivery |
 
 Changes apply to the next message. Parallel edits are applied one after another. Agents can pass `expectedRevision` to refuse an edit if anything changed since their last read. Slack's `&amp;`, `&lt;` and `&gt;` are decoded before rules are matched, and `test_message` converts typed text to the form Slack delivers.
@@ -117,6 +118,8 @@ The scheduler claims up to 12 due jobs at a time. Two-minute leases recover inte
 The Worker handles Slackbot email shares with empty text, inline metadata, Slack JSON envelopes labeled `text/html`, and RFC 822 files. It can request `files.info` and download a private file only from `https://files.slack.com`. It rejects redirects. Previews, quoted To lines and sender addresses cannot establish recipient matches. Forwarded mail delivered directly to a Slack channel address ending in `@castlehost.slack.com` does not establish a `@castlehost.com` alias.
 
 The checker inspects web links in plain text, HTML destinations and forms. It ignores mail and phone links, inline images and tracking pixels. It never opens a URL from the message. Only exact HTTPS hosts can match. Wildcards, credentials, alternate ports, lookalike domains, non-HTTPS links and obvious redirect wrappers require review. No links, incomplete reads and oversized files also produce warnings. Limits include 10 files per message, 1 MiB per download and 500 distinct links per file.
+
+Up to 15 sites per message that are not trusted get a second check against Cloudflare's malware-blocking DNS resolver, which answers `0.0.0.0` for known malware and phishing. Only the hostname is sent. A listed site produces a danger warning. An unlisted site is still reported as not trusted, because new phishing sites are often missing from the list.
 
 A host match does not authenticate a sender, guarantee page content or validate a redirect chain. Open the provider directly for sensitive requests. Check results are advisory. The bot cannot block clicks.
 

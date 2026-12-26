@@ -182,7 +182,7 @@ async function activity() {
     item('jobs', 'Failed ' + job.action + ' in ' + job.channel, job.error + ' · ' + job.attempts + ' attempts', retry);
   }
   if (!data.checks.length) $('checks').append(element('p', 'No email checks recorded yet.'));
-  const verdicts = { matched: 'Hosts matched', no_links: 'No links', incomplete: 'Incomplete', review: 'Review' };
+  const verdicts = { matched: 'Hosts matched', no_links: 'No links', incomplete: 'Incomplete', review: 'Not trusted', dangerous: 'DANGER' };
   for (const check of data.checks) {
     const tag = element('span', verdicts[check.verdict], 'tag');
     if (check.verdict !== 'matched') tag.dataset.state = 'warning';
