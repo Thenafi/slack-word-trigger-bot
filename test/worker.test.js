@@ -5,11 +5,16 @@ import { createHmac } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ALIAS_PATTERN, AUTOMATIONS_CHANNEL, defaultEmail } from '../src/config.js';
 import { importSql } from '../scripts/import-sql.js';
 import { enqueue, runJobs, scheduled } from '../src/jobs.js';
+import { mcp } from '../src/mcp.js';
+import { planMessage } from '../src/messages.js';
 
 const admin = 'Basic ' + btoa('owner:pa:ss');
+const mcpKey = 'f'.repeat(64);
 const channel = AUTOMATIONS_CHANNEL;
 const rule = { pattern: 'ping', response: 'pong', type: 'temporary', delay: 300000 };
 let mf, db, calls, apiFetch;
@@ -46,6 +51,7 @@ before(async () => {
           ADMIN_PASSWORD: { type: 'text', value: 'pa:ss' },
           SLACK_BOT_TOKEN: { type: 'text', value: 'test-token' },
           SLACK_SIGNING_SECRET: { type: 'text', value: 'test-secret' },
+          MCP_API_KEY: { type: 'text', value: mcpKey },
           DB: { type: 'd1', id: 'DB' },
         },
         exports: {},
@@ -69,15 +75,23 @@ before(async () => {
 });
 beforeEach(async () => {
   calls = [];
-  await db.batch(['DELETE FROM jobs', 'DELETE FROM api_keys', 'DELETE FROM email_checks',
+  await db.batch(['DELETE FROM jobs', 'DELETE FROM email_checks',
     'UPDATE bot_config SET revision=0, triggers=NULL, email=NULL'].map(s => db.prepare(s)));
 });
 after(async () => { await mf?.dispose(); });
 
-async function key(scope = 'read') {
-  const res = await apiFetch('/admin/api/keys', 'POST', { scope, name: 'agent' });
-  assert.equal(res.status, 201);
-  return { id: res.data.id, auth: 'Bearer ' + res.data.token };
+async function connect() {
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL('https://bot.example/mcp'), {
+    fetch: (url, init) => mf.dispatchFetch(String(url), { ...init, headers: Object.fromEntries(new Headers(init.headers)) }),
+    requestInit: { headers: { Authorization: 'Bearer ' + mcpKey } },
+  }));
+  const call = async (name, args = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    const { text } = result.content[0];
+    return result.isError ? { error: text } : JSON.parse(text);
+  };
+  return { client, call };
 }
 
 function signed(body, timestamp = Math.floor(Date.now() / 1000)) {
@@ -94,30 +108,149 @@ test('rejects missing, altered and stale Slack signatures and handles URL verifi
   assert.deepEqual((await send(signed(body))).data, { challenge: 'test' });
 });
 
-test('admin auth, cross-site write protection, scoped API keys, revocation and no plaintext token at rest', async () => {
-  for (const auth of ['', 'Basic !!!', 'Basic ' + btoa('owner:incorrect')]) {
+test('admin auth, cross-site write protection and removed key API', async () => {
+  for (const auth of ['', 'Basic !!!', 'Basic ' + btoa('owner:incorrect'), 'Bearer ' + mcpKey]) {
     assert.equal((await apiFetch('/admin/api/config', 'GET', undefined, auth)).status, 401);
   }
-  assert.equal((await apiFetch('/admin/api/keys', 'POST', { name: 'x' }, admin, { Origin: 'https://other.example' })).status, 403);
-  assert.equal((await apiFetch('/api/v1/config')).status, 401);
-  const { id, auth } = await key();
-  const stored = await db.prepare('SELECT * FROM api_keys').first();
-  assert.ok(!JSON.stringify(stored).includes(auth.slice(7)));
-  const listed = (await apiFetch('/admin/api/keys')).data;
-  assert.deepEqual(Object.keys(listed[0]).sort(), ['created_at', 'id', 'name', 'scope']);
-  assert.equal((await apiFetch('/api/v1/triggers', 'POST', rule, auth)).status, 403);
-  assert.equal((await apiFetch('/api/v1/keys', 'GET', undefined, auth)).status, 404);
-  assert.equal((await apiFetch('/admin/api/keys', 'GET', undefined, auth)).status, 401);
-  const first = await apiFetch('/api/v1/config', 'GET', undefined, auth);
+  assert.equal((await apiFetch('/admin/api/triggers', 'POST', [rule], admin, { Origin: 'https://other.example' })).status, 403);
+  assert.equal((await apiFetch('/api/v1/config', 'GET', undefined, 'Bearer ' + mcpKey)).status, 405);
+  assert.equal((await apiFetch('/admin/api/keys')).status, 404);
+  const first = await apiFetch('/admin/api/config');
   assert.deepEqual(first.data.email, defaultEmail());
   assert.deepEqual(first.data.triggers, []);
-  assert.equal((await apiFetch('/admin/api/keys/' + id, 'DELETE')).status, 200);
-  assert.equal((await apiFetch('/api/v1/config', 'GET', undefined, auth)).status, 401);
+});
+
+test('MCP rejects every request without the exact key and fails closed when the key is unset', async () => {
+  const list = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'delete_rule', arguments: { id: 'keep' } } };
+  await apiFetch('/admin/api/triggers', 'POST', [{ ...rule, id: 'keep' }]);
+  const accept = { Accept: 'application/json, text/event-stream' };
+  for (const auth of ['', 'Bearer', 'Bearer ', 'Bearer ' + mcpKey.slice(1), 'Bearer ' + mcpKey + 'f', 'Bearer undefined', admin, mcpKey]) {
+    for (const method of ['POST', 'GET', 'DELETE']) {
+      assert.equal((await apiFetch('/mcp', method, method === 'POST' ? list : undefined, auth, accept)).status, 401);
+    }
+  }
+  assert.equal((await apiFetch('/mcp?key=' + mcpKey, 'POST', list, '', accept)).status, 401);
+  for (const MCP_API_KEY of [undefined, '']) {
+    for (const token of ['', 'undefined', 'null']) {
+      const request = new Request('https://bot.example/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+      assert.equal((await mcp(request, { MCP_API_KEY })).status, 401);
+    }
+  }
+  assert.equal((await apiFetch('/admin/api/triggers')).data.length, 1);
+  assert.equal((await apiFetch('/mcp', 'GET', undefined, 'Bearer ' + mcpKey)).status, 405);
+});
+
+test('an MCP client can list, create, edit, move, test and delete rules', async () => {
+  const { client, call } = await connect();
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map(t => t.name).sort(), ['create_rule', 'delete_rule', 'get_email_settings', 'get_status',
+    'list_rules', 'move_rule', 'retry_job', 'test_message', 'update_email_settings', 'update_rule']);
+  assert.deepEqual(await call('list_rules'), { revision: 0, rules: [] });
+  const ping = (await call('create_rule', { ...rule, channels: [channel] })).rule;
+  assert.equal(ping.position, 1);
+  const first = await call('create_rule', { pattern: 'p[io]ng', regex: true, response: 'first', excludeUsers: ['U1'], position: 1 });
+  assert.equal(first.rule.position, 1);
+  assert.equal(first.revision, 2);
+
+  const match = args => call('test_message', { channel, ...args });
+  assert.equal((await match({ text: 'PING' })).rule.id, first.rule.id);
+  assert.deepEqual(await match({ text: 'PING', user: 'U1' }), { matched: true,
+    rule: { position: 2, id: ping.id, pattern: 'ping' }, reply: { channel, inThread: true, text: 'pong', deleteAfterMs: 300000 } });
+  assert.deepEqual(await match({ text: 'hello' }), { matched: false });
+  assert.deepEqual((await call('move_rule', { id: ping.id, position: 1 })).order.map(r => r.id), [ping.id, first.rule.id]);
+  assert.equal((await match({ text: 'ping' })).rule.id, ping.id);
+
+  const updated = await call('update_rule', { id: ping.id, changes: { response: 'changed', triggerOnThreads: false } });
+  assert.equal(updated.before.response, 'pong');
+  assert.equal(updated.rule.response, 'changed');
+  assert.equal(updated.rule.delay, 300000);
+  assert.equal((await match({ text: 'ping', isThreadReply: true })).rule.id, first.rule.id);
+  await call('update_rule', { id: ping.id, changes: { enabled: false } });
+  assert.equal((await match({ text: 'ping' })).rule.id, first.rule.id);
+
+  assert.equal((await call('delete_rule', { id: ping.id })).deleted.response, 'changed');
+  assert.deepEqual((await apiFetch('/admin/api/triggers')).data.map(r => r.id), [first.rule.id]);
+  await call('create_rule', { pattern: '^(?!a033@)[a-z0-9]+@castlehost\\.com$', regex: true, response: 'alias', matchEmailRecipients: true });
+  assert.equal((await match({ emailTo: 'Team <A066@castlehost.com>' })).reply.text, 'alias');
+  assert.deepEqual(await match({ emailTo: 'a033@castlehost.com' }), { matched: false });
+  assert.deepEqual(calls, []);
+  assert.equal(await db.prepare('SELECT id FROM jobs').first(), null);
+});
+
+test('MCP refuses invalid, unknown and stale edits and leaves the configuration alone', async () => {
+  const { call } = await connect();
+  await apiFetch('/admin/api/triggers', 'POST', [{ ...rule, id: 'one' }]);
+  const before = await call('list_rules');
+  for (const [name, args] of [
+    ['create_rule', { pattern: '[', regex: true, response: 'x' }], ['create_rule', { pattern: ' ', response: 'x' }],
+    ['create_rule', { pattern: 'x', response: 'x', chanels: [channel] }], ['create_rule', { pattern: 'x', response: 'x', position: 9 }],
+    ['create_rule', { pattern: 'x', response: 'x', channels: ['#general'] }],
+    ['update_rule', { id: 'one', changes: {} }], ['update_rule', { id: 'one', changes: { id: 'two' } }],
+    ['update_rule', { id: 'one', changes: { delay: -1 } }], ['update_rule', { id: 'missing', changes: { response: 'x' } }],
+    ['update_rule', { id: 'one', changes: { response: 'x' }, expectedRevision: 0 }],
+    ['delete_rule', { id: 'one', expectedRevision: 0 }], ['delete_rule', { id: 'missing' }], ['move_rule', { id: 'one', position: 2 }],
+    ['update_email_settings', { trustedHosts: ['*.airbnb.com'] }], ['update_email_settings', {}],
+    ['test_message', { channel }], ['retry_job', { id: 'missing' }],
+  ]) assert.ok((await call(name, args)).error, name + ' ' + JSON.stringify(args));
+  assert.deepEqual(await call('list_rules'), before);
+  const saved = await call('update_email_settings', { mode: 'warnings', trustedHosts: ['WWW.AIRBNB.COM'], expectedRevision: before.revision });
+  assert.deepEqual(saved.email, { ...defaultEmail(), mode: 'warnings', trustedHosts: ['www.airbnb.com'] });
+  assert.deepEqual((await call('get_email_settings')).email, saved.email);
+  assert.deepEqual(await call('get_status'), { jobs: [], failed: [], checks: [] });
+});
+
+test('a delay without a temporary type is refused instead of leaving a permanent reply', async () => {
+  const { call } = await connect();
+  assert.match((await call('create_rule', { pattern: 'a', response: 'b', delay: 300000 })).error, /temporary/);
+  const { id } = (await call('create_rule', { pattern: 'a', response: 'b' })).rule;
+  assert.match((await call('update_rule', { id, changes: { delay: 300000 } })).error, /temporary/);
+  assert.equal((await call('list_rules')).rules[0].delay, undefined);
+  await call('update_rule', { id, changes: { type: 'temporary', delay: 300000 } });
+  assert.equal((await call('update_rule', { id, changes: { delay: 600000 } })).rule.delay, 600000);
+  assert.equal((await call('test_message', { channel, text: 'a' })).reply.deleteAfterMs, 600000);
+  assert.equal((await call('update_rule', { id, changes: { type: 'permanent' } })).rule.type, 'permanent');
+});
+
+test('parallel agent edits all apply, while a pinned revision still conflicts', async () => {
+  const { call } = await connect();
+  const made = await Promise.all(Array.from({ length: 8 }, (_, i) => call('create_rule', { pattern: 'p' + i, response: 'r' })));
+  assert.deepEqual(made.filter(r => r.error), []);
+  const edits = await Promise.all([...made.slice(0, 4).map(({ rule: { id } }) => call('update_rule', { id, changes: { response: 'new' } })),
+    ...made.slice(4, 6).map(({ rule: { id } }) => call('delete_rule', { id })), call('update_email_settings', { mode: 'warnings' })]);
+  assert.deepEqual(edits.filter(r => r.error), []);
+  const { revision, rules } = await call('list_rules');
+  assert.equal(revision, 15);
+  assert.equal(rules.length, 6);
+  assert.equal(rules.filter(r => r.response === 'new').length, 4);
+  const pinned = await Promise.all([1, 2, 3].map(i => call('create_rule', { pattern: 'x' + i, response: 'r', expectedRevision: revision })));
+  assert.equal(pinned.filter(r => r.error).length, 2);
+});
+
+test('test_message agrees with what the bot does with the text Slack delivers', async () => {
+  const { call } = await connect();
+  const cases = [
+    ['R&D', false, 'ask R&D now', 'ask R&amp;D now', true],
+    ['a < b > c', false, 'a < b > c', 'a &lt; b &gt; c', true],
+    ['&lt;', false, 'type &lt; here', 'type &amp;lt; here', true],
+    ['<@U012ABCDEF>', false, 'hi <@U012ABCDEF> & co', 'hi <@U012ABCDEF> &amp; co', true],
+    ['help@example.com', false, 'mail help@example.com', 'mail <mailto:help@example.com|help@example.com>', true],
+    ['^help@example\\.com$', true, 'help@example.com', '<mailto:help@example.com|help@example.com>', false],
+    ['example.com/a?b=1&c=2', false, 'https://example.com/a?b=1&c=2', '<https://example.com/a?b=1&amp;c=2>', true],
+    ['^www', true, 'www.example.com', '<http://www.example.com|www.example.com>', false],
+  ];
+  for (const [pattern, regex, typed, delivered, expected] of cases) {
+    await apiFetch('/admin/api/triggers', 'POST', [{ pattern, regex, response: 'r' }]);
+    const result = await call('test_message', { channel, text: typed });
+    assert.equal(result.slackText, delivered);
+    assert.equal(result.matched, expected, pattern);
+    const { triggers, email } = (await apiFetch('/admin/api/config')).data;
+    const { rule } = await planMessage({ type: 'message', channel, ts: '2.0', user: 'U1', text: delivered }, { triggers, email });
+    assert.equal(!!rule, expected, pattern);
+  }
 });
 
 test('rules keep order, extra fields and explicit opt-outs, reject invalid and stale edits', async () => {
-  const { auth } = await key('write');
-  const send = (path, method, body, headers) => apiFetch('/api/v1/' + path, method, body, auth, headers);
+  const send = (path, method, body, headers) => apiFetch('/admin/api/' + path, method, body, admin, headers);
   const alias = { pattern: ALIAS_PATTERN, regex: true, response: 'alias', channels: [channel], description: 'keep' };
   const bulk = await apiFetch('/admin/api/triggers', 'POST', [rule, alias]);
   assert.equal(bulk.data.success, true);

@@ -23,7 +23,6 @@
       <a href="#rules"><span class="long">Trigger </span>Rules <span id="count"></span></a>
       <a href="#email">Email<span class="long"> checks</span></a>
       <a href="#activity">Activity</a>
-      <a href="#keys">API keys</a>
     </nav>
   </header>
   <main class="wrap">
@@ -67,31 +66,7 @@
         <div class="panel"><h2>Recent email checks</h2><div id="checks"></div></div>
       </div>
     </section>
-    <section id="keys" hidden>
-      <div class="heading"><div><h1>API keys</h1><p>Give each integration its own key. Revoking a key stops its access immediately.</p></div></div>
-      <div class="stack">
-        <form id="new-key" class="panel">
-          <h2>Create an API key</h2>
-          <div class="grid key-fields">
-            <label>Key name<input id="key-name" required maxlength="80" placeholder="e.g. Operations dashboard" autocomplete="off"></label>
-            <label>Access<select id="scope"><option value="read">Read only</option><option value="write">Read and write</option></select></label>
-            <button class="primary" id="create">Create key</button>
-          </div>
-        </form>
-        <div class="panel"><h2>Active keys</h2><div id="key-list"></div></div>
-        <div class="panel"><h2>Connect an integration</h2>
-          <p>Send a bearer token with each request. Only dashboard admins can create and revoke keys.</p>
-          <pre id="example"></pre>
-          <p>Use <code>/triggers</code> for rules, <code>/email-settings</code> for checks and <code>/status</code> for activity.</p>
-        </div>
-      </div>
-    </section>
   </main>
-  <dialog id="reveal">
-    <h2>Copy your API key</h2><p>This key is shown once. Save it in a password manager before closing.</p>
-    <input id="token" type="text" aria-label="New API key" readonly autocomplete="off">
-    <div class="actions"><button id="copy" class="primary">Copy key</button><button id="close">Close</button></div>
-  </dialog>
   <template id="rule-template">
     <details>
       <summary>

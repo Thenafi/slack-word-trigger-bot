@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { mcp } from './mcp.js';
 import { processMessage } from './messages.js';
 import { scheduled } from './jobs.js';
 
@@ -17,7 +18,8 @@ export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/favicon.ico") return new Response(null, { status: 204 });
-    if (pathname.startsWith('/admin') || pathname.startsWith('/api/v1/')) return api(request, env);
+    if (pathname.startsWith('/admin')) return api(request, env);
+    if (pathname === '/mcp') return mcp(request, env);
     if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
     const body = await request.text();
     if (!await verifySignature(request.headers.get('X-Slack-Request-Timestamp'), body,

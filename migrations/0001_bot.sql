@@ -8,14 +8,6 @@ CREATE TABLE bot_config (
 );
 INSERT INTO bot_config(id) VALUES (1);
 
-CREATE TABLE api_keys (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    digest TEXT NOT NULL UNIQUE,
-    scope TEXT NOT NULL CHECK (scope IN ('read', 'write')),
-    created_at INTEGER NOT NULL
-);
-
 -- A successful temporary post becomes a delete job, using only the timestamp
 -- returned by Slack. Keep completed IDs briefly to suppress event retries.
 CREATE TABLE jobs (

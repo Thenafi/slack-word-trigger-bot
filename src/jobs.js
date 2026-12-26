@@ -1,3 +1,5 @@
+import { check } from './config.js';
+
 const MINUTE = 60_000;
 const RETENTION = 7 * 86400_000;
 const MAX_ATTEMPTS = 8;
@@ -101,4 +103,23 @@ export async function scheduled(controller, env) {
       env.DB.prepare('DELETE FROM email_checks WHERE checked_at < ?').bind(before),
     ]);
   }
+}
+
+export async function readStatus(db) {
+  const [counts, failed, recent] = await db.batch([
+    db.prepare("SELECT action,status,COUNT(*) AS count,MIN(due_at) AS next FROM jobs WHERE status!='done' GROUP BY action,status"),
+    db.prepare("SELECT id,channel,action,attempts,error FROM jobs WHERE status='failed' ORDER BY due_at DESC LIMIT 20"),
+    db.prepare('SELECT channel,source_ts,checked_at,verdict,hosts FROM email_checks ORDER BY checked_at DESC LIMIT 20'),
+  ]);
+  return { jobs: counts.results, failed: failed.results,
+    checks: recent.results.map(row => ({ ...row, hosts: JSON.parse(row.hosts) })) };
+}
+
+export async function retryJob(db, id) {
+  check(typeof id === 'string', 'Supply a failed job ID.');
+  const row = await db.prepare(
+    "UPDATE jobs SET attempts=0, status='pending', due_at=?, error=NULL WHERE id=? AND status='failed' RETURNING id"
+  ).bind(Date.now(), id).first();
+  check(row, 'Failed job not found.', 404);
+  return { queued: true };
 }

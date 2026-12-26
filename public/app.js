@@ -195,22 +195,6 @@ async function activity() {
   }
 }
 
-async function renderKeys() {
-  const keys = await request('keys');
-  $('key-list').replaceChildren();
-  if (!keys.length) $('key-list').append(element('p', 'No active API keys.'));
-  for (const key of keys) {
-    const revoke = element('button', 'Revoke', 'danger');
-    revoke.onclick = () => run(async () => {
-      if (!confirm('Revoke ' + key.name + ' immediately?')) return;
-      await request('keys/' + key.id, 'DELETE');
-      await renderKeys();
-    });
-    item('key-list', key.name, (key.scope === 'write' ? 'Read and write' : 'Read only') +
-      ' · Created ' + new Date(key.created_at).toLocaleDateString(), revoke);
-  }
-}
-
 async function run(fn) {
   showError(null);
   try { await fn(); }
@@ -220,40 +204,16 @@ async function run(fn) {
 async function navigate() {
   if (!config) return;
   const name = location.hash.slice(1);
-  const active = ['rules', 'email', 'keys', 'activity'].includes(name) ? name : 'rules';
+  const active = ['rules', 'email', 'activity'].includes(name) ? name : 'rules';
   for (const section of document.querySelectorAll('section')) section.hidden = section.id !== active;
   for (const link of document.querySelectorAll('nav a')) {
     if (link.hash === '#' + active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   window.scrollTo(0, 0);
-  if (active === 'keys') await renderKeys();
   if (active === 'activity') await activity();
 }
 
-$('new-key').onsubmit = event => {
-  event.preventDefault();
-  run(async () => {
-    $('create').disabled = true;
-    try {
-      const result = await request('keys', 'POST', { name: $('key-name').value, scope: $('scope').value });
-      $('new-key').reset();
-      $('token').value = result.token;
-      $('copy').textContent = 'Copy key';
-      $('reveal').showModal();
-      await renderKeys();
-    } finally { $('create').disabled = false; }
-  });
-};
-$('copy').onclick = async () => {
-  $('token').select();
-  try {
-    await navigator.clipboard.writeText($('token').value);
-    $('copy').textContent = 'Copied';
-  } catch { $('copy').textContent = 'Select and copy manually'; }
-};
-$('close').onclick = () => $('reveal').close();
-$('reveal').onclose = () => $('token').value = '';
 $('refresh').onclick = () => run(activity);
 $('add').onclick = () => {
   config.triggers.push({ pattern: '', response: '', type: 'permanent', triggerOnThreads: true, regex: false });
@@ -281,7 +241,6 @@ window.addEventListener('beforeunload', event => {
 window.addEventListener('hashchange', () => run(navigate));
 run(async () => {
   [config, providers] = await Promise.all([request('config'), request('providers')]);
-  $('example').textContent = 'curl -H "Authorization: Bearer $BOT_API_KEY" \\\n  ' + location.origin + '/api/v1/config';
   edit(false);
   renderRules();
   renderEmail();

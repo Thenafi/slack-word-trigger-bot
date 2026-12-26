@@ -1,6 +1,7 @@
 import { ALIAS_PATTERN, readConfig } from './config.js';
 import { readEmail, scanEmails, checkMessage, emailType } from './email.js';
 import { enqueue, runJobs } from './jobs.js';
+import { decodeSlack } from './slack-text.js';
 
 const animals = ['🦎','🐸','🦊','🐼','🐨','🦁','🐯','🐻','🐙','🦑','🦈','🐬','🐳','🦩','🦜',
   '🦚','🦋','🐝','🐞','🦂','🐢','🐍','🦕','🦖','🐊','🦧','🦥','🦦','🦔','🐿️'];
@@ -33,7 +34,7 @@ function triggerReply(rule, event) {
 export async function planMessage(event, { triggers, email }, token) {
   const files = Array.isArray(event.files) ? event.files : [];
   const slackbot = isSlackbot(event);
-  const text = event.bot_id || (slackbot && files.length) ? '' : event.text;
+  const text = event.bot_id || (slackbot && files.length) ? '' : decodeSlack(event.text || '');
   const eligible = triggers.filter(rule => rule.enabled !== false && !rule.excludeUsers?.includes(event.user) &&
     !(event.thread_ts && event.thread_ts !== event.ts && rule.triggerOnThreads === false) &&
     (!rule.channels?.length || rule.channels.includes(event.channel)));
@@ -76,7 +77,7 @@ export async function planMessage(event, { triggers, email }, token) {
         text, delay: email.deleteAfterMs });
     }
   }
-  return { replies, report };
+  return { replies, report, rule };
 }
 
 export async function processMessage(event, env, eventId) {
