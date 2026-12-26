@@ -88,6 +88,8 @@
               <small>Also react to replies inside threads. When off, only messages posted directly in the channel count.</small></span></label>
             <label><input data-field="matchEmailRecipients" type="checkbox"><span>Match forwarded email To
               <small>Also check the address a forwarded email was originally sent to, such as name@example.com.</small></span></label>
+            <label><input data-field="matchEmailContent" type="checkbox"><span>Match forwarded email text
+              <small>Also look for the pattern in the subject and body of forwarded emails.</small></span></label>
           </div>
           <label class="wide">Response<textarea data-field="response" rows="4" required maxlength="39000"></textarea>
             <small>The message the bot posts when the pattern is found. Add &lt;!here&gt; to notify everyone active in the channel.</small></label>

@@ -3,7 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import { sameSecret } from './auth.js';
 import { check, InputError, PROVIDERS, readConfig, saveConfig } from './config.js';
-import { readStatus, retryJob } from './jobs.js';
+import { readStatus, retryJob, slackAccess } from './jobs.js';
 import { planMessage } from './messages.js';
 import { encodeSlack } from './slack-text.js';
 
@@ -26,6 +26,7 @@ const ruleFields = {
   targetChannel: z.string().optional().describe('Post to this channel ID instead of replying in the thread. Use an empty string to reply in the thread'),
   includeLink: z.boolean().optional().describe('With targetChannel, append a link to the original message'),
   matchEmailRecipients: z.boolean().optional().describe('Also match the original To addresses of forwarded emails'),
+  matchEmailContent: z.boolean().optional().describe('Also match the subject and body text of forwarded emails'),
   randomAnimalEmoji: z.boolean().optional().describe('Replace each {animal} in the response with a random emoji'),
   enabled: z.boolean().optional().describe('Set false to switch the rule off without deleting it. Default true'),
 };
@@ -139,15 +140,17 @@ function createServer(env) {
     text: z.string().optional().describe('Message text as a person types it. It is converted to the form Slack delivers before matching'),
     user: z.string().optional().describe('User ID of the author, to test excludeUsers'),
     isThreadReply: z.boolean().optional(),
-    emailTo: z.string().optional().describe('Test a forwarded email with this To address instead of message text'),
-  }, reads, async ({ channel, text, user, isThreadReply, emailTo }) => {
-    check((text === undefined) !== (emailTo === undefined), 'Supply either text or emailTo.');
+    emailTo: z.string().optional().describe('Test a forwarded email with this original To address instead of message text'),
+    emailBody: z.string().optional().describe('Test a forwarded email with this body text instead of message text'),
+  }, reads, async ({ channel, text, user, isThreadReply, emailTo, emailBody }) => {
+    const isEmail = emailTo !== undefined || emailBody !== undefined;
+    check((text !== undefined) !== isEmail, 'Supply either text, or emailTo and emailBody.');
     const config = await load();
     const slackText = text === undefined ? undefined : encodeSlack(text);
     const received = slackText === text ? {} : { slackText };
     const event = { type: 'message', channel, ts: '2.0', ...(isThreadReply && { thread_ts: '1.0' }),
-      ...(emailTo === undefined ? { text: slackText, user } : { text: '', user: 'USLACKBOT',
-        files: [{ mimetype: 'text/html', content: JSON.stringify({ To: emailTo }) }] }) };
+      ...(!isEmail ? { text: slackText, user } : { text: '', user: 'USLACKBOT',
+        files: [{ mimetype: 'text/html', content: JSON.stringify({ To: emailTo, 'body-plain': emailBody }) }] }) };
     // Inline content and a disabled link check keep this free of Slack requests.
     const { rule, replies } = await planMessage(event, { ...config, email: { ...config.email, enabled: false } });
     if (!rule) return { matched: false, ...received };
@@ -175,7 +178,8 @@ function createServer(env) {
       result: saved => ({ before: email, email: saved.email }) }));
   });
 
-  tool('get_status', 'Show queued and failed Slack deliveries and the latest email checks.', {}, reads, () => readStatus(db));
+  tool('get_status', 'Show queued and failed Slack deliveries, the latest email checks and any Slack permissions the bot is missing.', {},
+    { ...reads, openWorldHint: true }, async () => ({ ...await readStatus(db), slack: await slackAccess(env.SLACK_BOT_TOKEN) }));
 
   tool('retry_job', 'Retry one failed Slack delivery from get_status. This can post or delete a Slack message.',
     { id: z.string().describe('Failed job ID from get_status') }, { ...writes, openWorldHint: true },

@@ -56,6 +56,9 @@ async function fetchSlack(url, token, signal) {
 
 function addParts(mail, parts) {
   for (const address of toAddresses(mail)) parts.addresses.add(address);
+  for (const subject of [mail?.subject, mail?.Subject, mail?.headers?.subject]) {
+    if (typeof subject === 'string' && subject) parts.subjects.add(subject);
+  }
   for (const key of ['body-plain', 'plain_text', 'text', 'body-html', 'html', 'simplified_html']) {
     const value = mail?.[key];
     if (typeof value !== 'string' || !value.trim()) continue;
@@ -80,15 +83,15 @@ async function parseContent(content, file, parts) {
   }
 }
 
-export async function readEmail(file, { token, slackbot, scan, signal }) {
+export async function readEmail(file, { token, slackbot, needBody, signal }) {
   if (!file || external(file)) return null;
   const stub = (!file.filetype && !file.mimetype) || file.file_access === 'check_file_info';
   if (!emailType(file, slackbot) && !stub) return null;
-  const parts = { addresses: new Set(), html: new Set(), plain: new Set(), incomplete: false };
+  const parts = { addresses: new Set(), subjects: new Set(), html: new Set(), plain: new Set(), incomplete: false };
   const hasBody = () => parts.html.size || parts.plain.size;
   // Slack metadata may include a plain preview while omitting the actual
   // HTML destinations. Prefer the full file whenever a download is available.
-  const needsBody = () => scan && (!hasBody() || !(file.content || file['body-html'] || file.html));
+  const needsBody = () => needBody && (!hasBody() || !(file.content || file['body-html'] || file.html));
   try {
     addParts(file, parts);
     await parseContent(file.content, file, parts);
@@ -114,9 +117,9 @@ export async function readEmail(file, { token, slackbot, scan, signal }) {
       }
       if (file.size > MAX_BYTES) throw new Error('file_too_large');
       const content = await fetchSlack(url, token, signal);
-      const full = { addresses: parts.addresses, plain: new Set(), html: new Set() };
+      const full = { addresses: parts.addresses, subjects: parts.subjects, plain: new Set(), html: new Set() };
       await parseContent(content, file, full);
-      if (scan && !full.plain.size && !full.html.size) parts.incomplete = true;
+      if (needBody && !full.plain.size && !full.html.size) parts.incomplete = true;
       for (const html of full.html) parts.html.add(html);
       for (const text of full.plain) parts.plain.add(text);
     }
@@ -129,6 +132,26 @@ export async function readEmail(file, { token, slackbot, scan, signal }) {
   if (!emailType(file, slackbot) && !parts.addresses.size && !(slackbot && stub)) return null;
   parts.incomplete ||= !hasBody();
   return parts;
+}
+
+// Visible subject and body text for rules that opt in to matching it.
+export function emailText({ subjects, plain, html }) {
+  const text = [...subjects, ...plain];
+  for (const source of html) {
+    let hidden = 0, visible = '';
+    const isHidden = name => ['style', 'script', 'title'].includes(name);
+    const parser = new Parser({
+      onopentag(name) {
+        if (isHidden(name)) hidden++;
+        if (['p', 'br', 'li', 'div', 'td', 'tr'].includes(name)) visible += '\n';
+      },
+      ontext(value) { if (!hidden) visible += value; },
+      onclosetag(name) { if (isHidden(name)) hidden--; },
+    }, { decodeEntities: true });
+    parser.end(source);
+    text.push(visible);
+  }
+  return text.join('\n').slice(0, 200000);
 }
 
 function extractLinks(parts) {

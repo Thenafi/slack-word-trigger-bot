@@ -56,7 +56,7 @@ export function normalizeRules(rules, { importing = false } = {}) {
       label + 'enter a response of up to 39,000 characters.');
     if (rule.type === 'regular' || rule.type === undefined) rule.type = 'permanent';
     check(['permanent', 'temporary'].includes(rule.type), label + 'unknown response type.');
-    for (const flag of ['enabled', 'regex', 'matchEmailRecipients', 'triggerOnThreads', 'randomAnimalEmoji', 'includeLink']) {
+    for (const flag of ['enabled', 'regex', 'matchEmailRecipients', 'matchEmailContent', 'triggerOnThreads', 'randomAnimalEmoji', 'includeLink']) {
       if (rule[flag] !== undefined) check(typeof rule[flag] === 'boolean', label + flag + ' must be a boolean.');
     }
     if (rule.regex) {

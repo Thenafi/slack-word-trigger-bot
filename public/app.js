@@ -71,6 +71,7 @@ function renderRules(openIndex) {
       find('.pattern').textContent = rule.pattern || 'New rule';
       const info = [rule.regex ? 'Regex' : 'Keyword'];
       if (rule.matchEmailRecipients) info.push('Email To');
+      if (rule.matchEmailContent) info.push('Email text');
       info.push(rule.channels?.join(', ') || 'All channels');
       info.push(rule.targetChannel ? 'To ' + rule.targetChannel : 'Thread reply');
       find('.summary').textContent = info.join('  ·  ');

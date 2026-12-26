@@ -1,5 +1,5 @@
 import { ALIAS_PATTERN, readConfig } from './config.js';
-import { readEmail, scanEmails, checkMessage, emailType } from './email.js';
+import { emailText, readEmail, scanEmails, checkMessage, emailType } from './email.js';
 import { enqueue, runJobs } from './jobs.js';
 import { decodeSlack } from './slack-text.js';
 
@@ -40,29 +40,32 @@ export async function planMessage(event, { triggers, email }, token) {
     (!rule.channels?.length || rule.channels.includes(event.channel)));
   let rule = text && eligible.find(item => matches(item, text));
   const scan = email.enabled && email.channels.includes(event.channel);
-  const emailRules = eligible.filter(item => item.matchEmailRecipients);
+  const emailRules = eligible.filter(item => item.matchEmailRecipients || item.matchEmailContent);
   let report;
   if (files.length && (scan || (!rule && emailRules.length))) {
     const signal = AbortSignal.timeout(9000);
+    const needBody = scan || (!rule && emailRules.some(item => item.matchEmailContent));
     const emails = [];
     // Bound subrequests and concurrency on large file shares. Never report a
     // partial inspection as a complete match.
     for (let i = 0; i < Math.min(files.length, 10); i += 2) {
       const batch = await Promise.all(files.slice(i, i + 2).map(file =>
-        readEmail(file, { token, slackbot, scan, signal })));
+        readEmail(file, { token, slackbot, needBody, signal })));
       emails.push(...batch.filter(Boolean));
     }
     if (files.length > 10 && (slackbot || emails.length)) {
-      emails.push({ incomplete: true, addresses: [], plain: [], html: [] });
+      emails.push({ incomplete: true, addresses: [], subjects: [], plain: [], html: [] });
     }
     if (!rule) {
       const recipients = emails.flatMap(mail => [...mail.addresses]);
-      rule = emailRules.find(item => recipients.some(address => {
+      const contents = emailRules.some(item => item.matchEmailContent) ? emails.map(emailText) : [];
+      rule = emailRules.find(item => (item.matchEmailContent && contents.some(content => matches(item, content))) ||
+        (item.matchEmailRecipients && recipients.some(address => {
         // The legacy pattern has no end anchor. Reject lookalike suffixes on
         // actual recipients without changing ordinary message text matching.
         if (item.pattern === ALIAS_PATTERN && !/@castlehost\.com$/i.test(address)) return false;
         return matches(item, address);
-      }));
+      })));
     }
     if (scan && emails.length) report = scanEmails(emails, email.trustedHosts);
   }

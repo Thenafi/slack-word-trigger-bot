@@ -115,6 +115,19 @@ export async function readStatus(db) {
     checks: recent.results.map(row => ({ ...row, hosts: JSON.parse(row.hosts) })) };
 }
 
+// Slack reports a token's granted scopes in a response header.
+export async function slackAccess(token) {
+  try {
+    const response = await fetch('https://slack.com/api/auth.test', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token }, redirect: 'manual', signal: AbortSignal.timeout(6000),
+    });
+    const result = await response.json();
+    if (!result.ok) return { error: String(result.error) };
+    const granted = (response.headers.get('x-oauth-scopes') || '').split(',').map(scope => scope.trim());
+    return { missingScopes: ['chat:write', 'files:read'].filter(scope => !granted.includes(scope)) };
+  } catch { return { error: 'network_error' }; }
+}
+
 export async function retryJob(db, id) {
   check(typeof id === 'string', 'Supply a failed job ID.');
   const row = await db.prepare(

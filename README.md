@@ -99,6 +99,7 @@ For rollback, restore the recorded Worker version with its original KV binding (
 | `channels`, `excludeUsers` | Optional arrays of Slack IDs. An empty rule channel list listens everywhere |
 | `triggerOnThreads` | Set false to ignore replies |
 | `matchEmailRecipients` | Also match individual original To mailboxes, excluding the sender, CC and quoted text |
+| `matchEmailContent` | Also match the subject and visible body text of forwarded emails, including quoted text |
 | `targetChannel`, `includeLink` | Send to a different channel and optionally link back to the source |
 | `randomAnimalEmoji` | Replace each `{animal}` with a random emoji |
 | `type`, `delay` | Use `permanent` or `temporary`. Temporary delays are milliseconds, up to one year |

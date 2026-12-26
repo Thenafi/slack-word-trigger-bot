@@ -23,6 +23,7 @@ before(async () => {
   const outbound = async req => {
     assert.equal(req.headers.get('Authorization'), 'Bearer test-token');
     const url = new URL(req.url);
+    if (url.pathname === '/api/auth.test') return Response.json({ ok: true }, { headers: { 'x-oauth-scopes': 'chat:write,channels:history' } });
     const data = req.method === 'POST' ? await req.json() : null;
     calls.push({ url, data });
     if (url.pathname === '/api/files.info') return Response.json({ ok: true, file: {
@@ -173,6 +174,10 @@ test('an MCP client can list, create, edit, move, test and delete rules', async 
   await call('create_rule', { pattern: '^(?!a033@)[a-z0-9]+@castlehost\\.com$', regex: true, response: 'alias', matchEmailRecipients: true });
   assert.equal((await match({ emailTo: 'Team <A066@castlehost.com>' })).reply.text, 'alias');
   assert.deepEqual(await match({ emailTo: 'a033@castlehost.com' }), { matched: false });
+  const marker = (await call('create_rule', { pattern: 'markercode', response: 'skip', matchEmailContent: true })).rule;
+  assert.equal((await match({ emailBody: 'Hello\n\nMarkerCode\nbye' })).rule.id, marker.id);
+  assert.deepEqual(await match({ emailBody: 'nothing here' }), { matched: false });
+  assert.ok((await match({ text: 'x', emailBody: 'x' })).error);
   assert.deepEqual(calls, []);
   assert.equal(await db.prepare('SELECT id FROM jobs').first(), null);
 });
@@ -196,7 +201,7 @@ test('MCP refuses invalid, unknown and stale edits and leaves the configuration 
   const saved = await call('update_email_settings', { mode: 'warnings', trustedHosts: ['WWW.AIRBNB.COM'], expectedRevision: before.revision });
   assert.deepEqual(saved.email, { ...defaultEmail(), mode: 'warnings', trustedHosts: ['www.airbnb.com'] });
   assert.deepEqual((await call('get_email_settings')).email, saved.email);
-  assert.deepEqual(await call('get_status'), { jobs: [], failed: [], checks: [] });
+  assert.deepEqual(await call('get_status'), { jobs: [], failed: [], checks: [], slack: { missingScopes: ['files:read'] } });
 });
 
 test('a delay without a temporary type is refused instead of leaving a permanent reply', async () => {

@@ -176,3 +176,17 @@ test('a benign metadata preview cannot hide an unapproved full HTML target', asy
   assert.equal((await plan([{ ...file, id: undefined, content: 'To: a44@castlehost.com\n\nQuoted message' }],
     { enabled: false })).replies.length, 0);
 });
+
+test('opted-in rules match the subject and visible body of a forwarded email, and others do not', async () => {
+  const marker = { pattern: 'markercode', response: 'Skip', matchEmailContent: true };
+  const off = { enabled: false };
+  const texts = async (file, rules = [marker]) => (await plan([file], off, rules)).replies.map(r => r.text);
+  assert.deepEqual(await texts(envelope({ 'body-plain': 'From: a@example.com\n\nmarkercode\n\nhello' })), ['Skip']);
+  assert.deepEqual(await texts(envelope({ subject: 'FW: MarkerCode' })), ['Skip']);
+  const html = body => envelope({ 'body-plain': '', 'body-html': body });
+  assert.deepEqual(await texts(html('<div>marker<b>code</b></div>')), ['Skip']);
+  assert.deepEqual(await texts(html('<style>.markercode{}</style><a href="https://x.example/markercode">Hi</a>')), []);
+  assert.deepEqual(await texts(envelope({ 'body-plain': 'markercode' }), [{ ...marker, matchEmailContent: false, matchEmailRecipients: true }]), []);
+  assert.deepEqual(await texts(envelope({ To: 'markercode@example.com' })), []);
+  assert.deepEqual(await texts(envelope({ To: 'a1@castlehost.com', 'body-plain': 'markercode' }), [alias, marker]), ['Correct alias']);
+});
